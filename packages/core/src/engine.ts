@@ -1,3 +1,5 @@
+import { runReAct } from "./agent/react.js";
+import { defaultTools } from "./agent/tools.js";
 import { parseJsonObject } from "./json.js";
 import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
@@ -41,6 +43,7 @@ export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number):
     missing: arr(raw.missing),
     questions,
     needsReasoning: Boolean(raw.needsReasoning),
+    needsResearch: Boolean(raw.needsResearch),
   };
 }
 
@@ -97,11 +100,30 @@ export class PromptEngine {
       for (const q of analysis.questions) answers[q.id] = q.defaultAnswer;
     }
 
+    const r = options.research;
+    const auto = r === "auto" || (typeof r === "object" && r.auto === true);
+    let research: ImproveResult["research"];
+    let context = options.context;
+    if (r && (!auto || analysis.needsResearch)) {
+      step("research");
+      const ro = typeof r === "object" ? r : {};
+      research = await runReAct(this.provider, {
+        request: trimmed,
+        analysis,
+        tools: ro.tools ?? defaultTools(),
+        maxSteps: ro.maxSteps,
+      });
+      if (research.findings.trim()) {
+        const block = `<research_findings>\n${research.findings.trim()}\n</research_findings>`;
+        context = context ? `${context}\n\n${block}` : block;
+      }
+    }
+
     step("compose");
     const composed = parseTagged(
       await this.provider.complete({
         system: composeSystem(analysis, target),
-        messages: [{ role: "user", content: composeUser(trimmed, analysis, answers, options.context) }],
+        messages: [{ role: "user", content: composeUser(trimmed, analysis, answers, context) }],
       }),
     );
     let prompt = composed.prompt;
@@ -141,6 +163,7 @@ export class PromptEngine {
       notes: [...new Set(notes)],
       before: scorePrompt(trimmed),
       after: scorePrompt(prompt),
+      ...(research ? { research } : {}),
     };
   }
 }

@@ -15,6 +15,7 @@ const { values } = parseArgs({
     concurrency: { type: "string", default: "2" },
     judge: { type: "string" },
     label: { type: "string" },
+    research: { type: "boolean", default: false },
   },
 });
 
@@ -27,10 +28,11 @@ if (values.limit) cases = cases.slice(0, Number(values.limit));
 
 const engine = createProvider();
 const judge = values.judge ? createProvider({ provider: values.judge }) : engine;
-console.log(`Evaluating ${cases.length} cases · engine: ${engine.name} · judge: ${judge.name}\n`);
+console.log(`Evaluating ${cases.length} cases · engine: ${engine.name} · judge: ${judge.name}${values.research ? " · research on" : ""}\n`);
 
 const results = await runEval(engine, judge, cases, {
   concurrency: Number(values.concurrency),
+  research: values.research,
   onResult: (r, done) => {
     const score = r.judgement ? String(r.judgement.total).padStart(3) : "ERR";
     console.log(`[${String(done).padStart(2)}/${cases.length}] ${score}  ${r.id.padEnd(22)} ${r.judgement?.comment ?? r.error ?? ""}`);

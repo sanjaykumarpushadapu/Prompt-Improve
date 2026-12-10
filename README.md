@@ -50,7 +50,7 @@ Copilot and Microsoft 365 Copilot are targets only, since they have no general-p
 ## How it works
 
 ```
-your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─► Critique & refine ─► Adapt to target ─► prompt
+your text ─► Analyze ─► Gap check (≤3 questions) ─► [Research] ─► Compose ─► Critique & refine ─► Adapt to target ─► prompt
 ```
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
@@ -58,12 +58,16 @@ your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─►
 - `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`
 - `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
 
+### Research step (optional)
+
+Tick **Look things up first (slower)** to run a short research loop before the prompt is written. The model thinks, calls a tool, reads the result, and repeats (at most 4 tool calls), then the facts it found are added to the prompt. The result card shows **What I looked up**. Tools live in `packages/core/src/agent/tools.ts`: a `calculator` and a `web_search` placeholder. Web search is not connected yet, so for now the step mostly helps with exact numbers; pass a `search` function to `defaultTools()` to connect a search API. Research adds 1–5 model calls.
+
 Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` to change how prompts are written.
 
 ## Feedback and measuring quality
 
 - Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. The sidebar shows your usage stats.
-- `npm run eval` runs the 32 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls.
+- `npm run eval` runs the 32 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. Add `--research` to run the cases with the research step, so you can compare scores with and without it.
 
 ## Development
 

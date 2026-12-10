@@ -113,6 +113,8 @@ const server = createServer(async (req, res) => {
         context: body.context || undefined,
         analysis: body.analysis as Analysis | undefined,
         answers: body.answers ?? undefined,
+        // Only plain flags from the client; tools are chosen on the server.
+        research: body.research === true ? true : body.research === "auto" ? "auto" : false,
       });
       const id = randomUUID();
       // Logging must never break the main flow.
@@ -122,6 +124,7 @@ const server = createServer(async (req, res) => {
           provider: provider.name, taskType: result.analysis.taskType, questions: result.analysis.questions.length,
           answers: result.answers, prompt: result.prompt, before: result.before.score, after: result.after.score,
           ms: Date.now() - started,
+          ...(result.research ? { researchSteps: result.research.trace.length } : {}),
         })
         .catch((e) => console.error("Could not write event log:", e.message));
       return send(res, 200, { ...result, id });

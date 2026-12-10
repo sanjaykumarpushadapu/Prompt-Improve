@@ -55,6 +55,7 @@ export default function App() {
   const [input, setInput] = useState("");
   const [target, setTarget] = useState(localStorage.getItem("pi.target") ?? "claude");
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
+  const [research, setResearch] = useState(localStorage.getItem("pi.research") === "yes");
   const [stage, setStage] = useState<Stage>("idle");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -74,6 +75,7 @@ export default function App() {
   useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
   useEffect(() => { localStorage.setItem("pi.target", target); }, [target]);
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
+  useEffect(() => { localStorage.setItem("pi.research", research ? "yes" : "no"); }, [research]);
 
   const busy = stage === "analyzing" || stage === "composing";
   const resultRef = useRef<HTMLElement>(null);
@@ -88,7 +90,7 @@ export default function App() {
     setError("");
     setStage("composing");
     try {
-      const r = await api.improve({ input, mode, target, analysis: a, answers: ans });
+      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, research });
       setResult(r);
       setEdited(r.prompt);
       setRating(null); setNote(""); setNoteSent(false);
@@ -263,7 +265,7 @@ export default function App() {
                 <div className="flex items-center gap-4">
                   <label htmlFor="target" className="flex items-center gap-2 whitespace-nowrap text-sm text-zinc-700 dark:text-zinc-300">
                     Use in
-                    <span className="block w-52 shrink-0">
+                    <span className="block w-44 shrink-0">
                       <Select id="target" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)} className="py-2">
                         {(config?.targets ?? [{ id: "claude", label: "Claude" }]).map((t) => (
                           <option key={t.id} value={t.id}>{targetName(t.id)}</option>
@@ -271,17 +273,31 @@ export default function App() {
                       </Select>
                     </span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-zinc-700 select-none dark:text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={askFirst}
-                      onChange={(e) => setAskFirst(e.target.checked)}
-                      className="size-4 rounded accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
-                    />
-                    Ask questions if unclear
-                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-zinc-700 select-none dark:text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={askFirst}
+                        onChange={(e) => setAskFirst(e.target.checked)}
+                        className="size-4 rounded accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+                      />
+                      Ask questions if unclear
+                    </label>
+                    <label
+                      className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-zinc-700 select-none dark:text-zinc-300"
+                      title="Before writing, the tool checks facts such as versions or numbers. Takes a few extra seconds."
+                    >
+                      <input
+                        type="checkbox"
+                        checked={research}
+                        onChange={(e) => setResearch(e.target.checked)}
+                        className="size-4 rounded accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+                      />
+                      Look things up first (slower)
+                    </label>
+                  </div>
                   <Button type="submit" variant="primary" loading={busy} disabled={!input.trim()} className="ml-auto shrink-0 whitespace-nowrap px-6" title="Shortcut: ⌘/Ctrl + Enter">
-                    {stage === "analyzing" ? "Reading..." : stage === "composing" ? "Writing prompt..." : "Improve prompt"}
+                    {stage === "analyzing" ? "Reading..." : stage === "composing" ? (research ? "Researching..." : "Writing prompt...") : "Improve prompt"}
                   </Button>
                 </div>
 
@@ -330,7 +346,7 @@ export default function App() {
                 <Card>
                   <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
                     <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
-                    Writing and reviewing your prompt. This can take 10 to 30 seconds.
+                    {research ? "Looking things up, then writing and reviewing your prompt. This can take 20 to 60 seconds." : "Writing and reviewing your prompt. This can take 10 to 30 seconds."}
                   </div>
                 </Card>
               )}
@@ -396,6 +412,27 @@ export default function App() {
                       <TextInput aria-label="What was wrong?" placeholder="What was wrong? (optional, helps the tool learn)" value={note} onChange={(e) => setNote(e.target.value)} />
                       <Button type="submit" disabled={!note.trim()}>Send</Button>
                     </form>
+                  )}
+                  {result.research && (
+                    <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                      <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">
+                        What I looked up ({result.research.trace.length === 0 ? "nothing needed" : `${result.research.trace.length} step${result.research.trace.length === 1 ? "" : "s"}`})
+                      </summary>
+                      {result.research.trace.length > 0 && (
+                        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-zinc-600 dark:text-zinc-400">
+                          {result.research.trace.map((s, i) => (
+                            <li key={i}>
+                              <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">{s.action}({s.input})</span>
+                              {s.thought && <span className="block">{s.thought}</span>}
+                              {s.observation && <span className="mt-0.5 block whitespace-pre-wrap text-xs text-zinc-500 dark:text-zinc-500">→ {s.observation.slice(0, 400)}</span>}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                      <p className="mt-3 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">
+                        {result.research.findings ? `Used in the prompt:\n${result.research.findings}` : "No facts were added to the prompt."}
+                      </p>
+                    </details>
                   )}
                   {result.notes.length > 0 && (
                     <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">

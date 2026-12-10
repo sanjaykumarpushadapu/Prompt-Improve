@@ -1,7 +1,7 @@
 import { PromptEngine } from "./engine.js";
 import { parseJsonObject } from "./json.js";
 import { TARGETS } from "./targets/profiles.js";
-import type { Provider, TargetId } from "./types.js";
+import type { ImproveOptions, Provider, TargetId } from "./types.js";
 
 export interface EvalCase {
   id: string;
@@ -93,7 +93,12 @@ export async function runEval(
   engineProvider: Provider,
   judge: Provider,
   cases: EvalCase[],
-  opts: { concurrency?: number; onResult?: (r: CaseResult, done: number) => void } = {},
+  opts: {
+    concurrency?: number;
+    onResult?: (r: CaseResult, done: number) => void;
+    /** Passed to engine.improve, to compare runs with and without the research step. */
+    research?: ImproveOptions["research"];
+  } = {},
 ): Promise<CaseResult[]> {
   const engine = new PromptEngine(engineProvider);
   const results: CaseResult[] = new Array(cases.length);
@@ -106,7 +111,7 @@ export async function runEval(
       const t = Date.now();
       let r: CaseResult;
       try {
-        const out = await engine.improve(c.input, { target: c.target, mode: "guided" });
+        const out = await engine.improve(c.input, { target: c.target, mode: "guided", research: opts.research });
         const judgement = await judgePrompt(judge, c, out.prompt);
         r = { id: c.id, target: c.target, prompt: out.prompt, judgement, heuristic: out.after.score, seconds: (Date.now() - t) / 1000 };
       } catch (e: any) {

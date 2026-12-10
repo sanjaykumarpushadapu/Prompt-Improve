@@ -18,6 +18,8 @@ export interface ImproveEvent {
   before: number;
   after: number;
   ms: number;
+  /** Tool calls made by the research step, when it ran. */
+  researchSteps?: number;
 }
 
 /** Feedback about an improve run, sent by the web app. */

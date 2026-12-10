@@ -1,3 +1,6 @@
+import type { ReActResult } from "./agent/react.js";
+import type { ToolRegistry } from "./agent/tools.js";
+
 export type TaskType =
   | "coding"
   | "debugging"
@@ -58,6 +61,8 @@ export interface Analysis {
   missing: string[];
   questions: ClarifyingQuestion[];
   needsReasoning: boolean;
+  /** True if looking up current facts (versions, APIs, numbers) would change the prompt. */
+  needsResearch: boolean;
 }
 
 export interface QualityCheck {
@@ -93,9 +98,21 @@ export interface ImproveOptions {
   analysis?: Analysis;
   /** Answers to the analysis questions, keyed by question id (used with `analysis`). */
   answers?: Record<string, string>;
+  /**
+   * Run a ReAct research step before composing. `true` uses the default tools.
+   * "auto" researches only when the analysis says needsResearch.
+   */
+  research?: boolean | "auto" | ResearchOptions;
 }
 
-export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "adapt" | "done";
+export interface ResearchOptions {
+  tools?: ToolRegistry;
+  maxSteps?: number;
+  /** Research only when the analysis says needsResearch. */
+  auto?: boolean;
+}
+
+export type PipelineStep = "analyze" | "clarify" | "research" | "compose" | "critique" | "adapt" | "done";
 
 export interface ImproveResult {
   input: string;
@@ -107,4 +124,6 @@ export interface ImproveResult {
   notes: string[];
   before: QualityReport;
   after: QualityReport;
+  /** Present when the research step ran. */
+  research?: ReActResult;
 }

@@ -14,6 +14,7 @@ const analysisJson = JSON.stringify({
     { id: "q2", question: "What is your project?", defaultAnswer: "a general ML project" },
   ],
   needsReasoning: true,
+  needsResearch: false,
 });
 
 const composed = `<prompt>

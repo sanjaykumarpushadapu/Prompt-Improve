@@ -24,6 +24,7 @@ Return a JSON object with these keys:
   {"id": "q1", "question": "short, specific question", "defaultAnswer": "a sensible assumption used if skipped", "why": "one short reason"}.
   Ask nothing that can be reasonably assumed. Return [] when the request is clear enough.
 - "needsReasoning": true if the task needs step-by-step analysis (debugging, math, trade-offs, research evaluation)
+- "needsResearch": true only if facts that change over time (library versions, API names, prices, recent events) would change the prompt
 
 Typical gaps by task type:
 ${gaps}`;
@@ -78,7 +79,7 @@ ${input}
 <analysis>
 ${JSON.stringify({ ...analysis, questions: undefined }, null, 2)}
 </analysis>
-${qa ? `\n<clarifications>\n${qa}\n</clarifications>\n` : ""}${context ? `\n<extra_context>\n${context}\n</extra_context>\nInclude this material in the prompt where it belongs (or summarize it if it is very long).\n` : ""}
+${qa ? `\n<clarifications>\n${qa}\n</clarifications>\n` : ""}${context ? `\n<extra_context>\n${context}\n</extra_context>\nInclude this material in the prompt where it belongs (or summarize it if it is very long).${context.includes("<research_findings>") ? " Facts in <research_findings> were looked up just now: use them where they make the prompt more precise (versions, names, numbers), and do not invent facts beyond them." : ""}\n` : ""}
 Write the improved prompt now.`;
 }
 
