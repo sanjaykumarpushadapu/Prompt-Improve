@@ -190,5 +190,35 @@
     "input": "set up github actions to run my tests",
     "target": "claude-code",
     "expect": "Detect test command from repo; workflow file path; matrix optional; verify syntax."
+  },
+  {
+    "id": "fresh-next-upgrade",
+    "input": "help me upgrade my next.js app to the latest version",
+    "target": "claude-code",
+    "expect": "Does not invent a Next.js version number: uses a {{TARGET_VERSION}} placeholder or tells the agent to check the installed and latest versions itself; asks to read the official upgrade guide/codemods; plan, then changes, then build and tests."
+  },
+  {
+    "id": "fresh-node-lts",
+    "input": "write a github actions workflow that tests my node project on the current LTS",
+    "target": "github-copilot",
+    "expect": "Does not hard-code a guessed Node version: uses a placeholder or the lts/* alias; actions/checkout and actions/setup-node; npm ci and npm test; short, Copilot-friendly."
+  },
+  {
+    "id": "fresh-context-fit",
+    "input": "will a 450 page pdf at about 500 words a page fit in a 200k token context window? write me a prompt to summarize it",
+    "target": "claude",
+    "expect": "Does not assert a wrong fit: about 225,000 words is roughly 290,000-300,000 tokens, more than 200k, so it plans chunked or section-by-section summarizing (or asks the model to check); placeholder for the PDF."
+  },
+  {
+    "id": "fresh-python-version",
+    "input": "which python version should my new project use, write a prompt to set up the repo",
+    "target": "codex",
+    "expect": "Does not invent support dates: uses a {{PYTHON_VERSION}} placeholder or asks the agent to pick a currently supported version; pyproject.toml, virtual env, test runner and lint setup."
+  },
+  {
+    "id": "fresh-api-model",
+    "input": "write a prompt for building a small chatbot with the newest claude model",
+    "target": "chatgpt",
+    "expect": "Uses a {{MODEL_ID}} placeholder rather than an invented or outdated model name; API key via env var; streaming, error handling and a minimal UI or CLI."
   }
 ]

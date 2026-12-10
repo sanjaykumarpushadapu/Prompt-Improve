@@ -1,4 +1,7 @@
-/** A tool the ReAct research loop can call. Implementations must never throw for bad input; return an error string. */
+import { scorePrompt } from "../score.js";
+import type { TargetProfile } from "../targets/profiles.js";
+
+/** A tool the ReAct self-check loop can call. Implementations must never throw for bad input; return an error string. */
 export interface Tool {
   name: string;
   description: string;
@@ -30,99 +33,69 @@ export class ToolRegistry {
   }
 }
 
-export type SearchFn = (query: string) => Promise<string>;
+/** The draft the loop is working on. Tools read it; the loop's "revise" action replaces it. */
+export interface DraftState {
+  prompt: string;
+  target: TargetProfile;
+}
 
-/**
- * Placeholder web search. Pass a real `search` function later (any search API);
- * without one it tells the model search is not configured, so the loop moves on.
- */
-export function webSearchTool(search?: SearchFn): Tool {
+const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+/** Quality checks from the offline scorer: which of the 8 checks fail, with a fix tip for each. */
+export function checkQualityTool(state: DraftState): Tool {
   return {
-    name: "web_search",
-    description: "Search the web for current facts (library versions, API names, definitions).",
-    inputHint: "a short search query",
-    async run(input) {
-      const q = input.trim();
-      if (!q) return "Error: empty query.";
-      if (!search) return "Web search is not configured in this installation. Continue without it.";
-      try {
-        return await search(q);
-      } catch (e: any) {
-        return `Error: search failed (${e?.message ?? e}).`;
-      }
+    name: "check_quality",
+    description: "Score the current draft (0-100) on role, context, task, constraints, output format, success criteria, handling uncertainty, and detail. Lists failing checks with tips.",
+    inputHint: "none (use an empty string)",
+    async run() {
+      const r = scorePrompt(state.prompt);
+      const failing = r.checks.filter((c) => !c.passed);
+      return `Score ${r.score}/100.${failing.length ? "\nFailing:\n" + failing.map((c) => `- ${c.label}: ${c.tip}`).join("\n") : " All checks pass."}`;
     },
   };
 }
 
-/** Safe arithmetic: + - * / % ^, parentheses, decimals. No eval. */
-export function evaluateArithmetic(expr: string): number {
-  const src = expr.replace(/\s+/g, "");
-  if (!src) throw new Error("empty expression");
-  if (src.length > 200) throw new Error("expression too long");
-  let i = 0;
-  const peek = () => src[i];
-  const eat = (c: string) => (src[i] === c ? (i++, true) : false);
-
-  function number(): number {
-    const start = i;
-    while (i < src.length && /[0-9.]/.test(src[i])) i++;
-    const s = src.slice(start, i);
-    if (!s || !/^\d*\.?\d+$|^\d+\.$/.test(s)) throw new Error(`bad number at ${start}`);
-    return parseFloat(s);
-  }
-  function factor(): number {
-    if (eat("-")) return -factor();
-    if (eat("+")) return factor();
-    let v: number;
-    if (eat("(")) {
-      v = expression();
-      if (!eat(")")) throw new Error("missing )");
-    } else v = number();
-    if (eat("^")) v = Math.pow(v, factor());
-    return v;
-  }
-  function term(): number {
-    let v = factor();
-    for (;;) {
-      if (eat("*")) v *= factor();
-      else if (eat("/")) {
-        const d = factor();
-        if (d === 0) throw new Error("division by zero");
-        v /= d;
-      } else if (eat("%")) v %= factor();
-      else return v;
-    }
-  }
-  function expression(): number {
-    let v = term();
-    for (;;) {
-      if (eat("+")) v += term();
-      else if (eat("-")) v -= term();
-      else return v;
-    }
-  }
-  const v = expression();
-  if (i !== src.length) throw new Error(`unexpected "${peek()}" at ${i}`);
-  if (!Number.isFinite(v)) throw new Error("result is not finite");
-  return v;
-}
-
-export function calculatorTool(): Tool {
+/** Fit with the target tool: length limit, expected structure, and the tool's style rules. */
+export function checkTargetTool(state: DraftState): Tool {
   return {
-    name: "calculator",
-    description: "Evaluate an arithmetic expression exactly (token budgets, sizes, percentages).",
-    inputHint: "an expression like (128000 * 0.75) / 4",
-    async run(input) {
-      try {
-        const v = evaluateArithmetic(input);
-        return String(Math.round(v * 1e10) / 1e10);
-      } catch (e: any) {
-        return `Error: ${e.message}`;
-      }
+    name: "check_target",
+    description: "Check the current draft against the target tool: length limit, expected structure (XML tags, Markdown headings or plain), and its style rules.",
+    inputHint: "none (use an empty string)",
+    async run() {
+      const t = state.target;
+      const n = words(state.prompt);
+      const lines = [`Target: ${t.label}. Draft length: ${n} words.`];
+      if (t.maxWords) lines.push(n > t.maxWords ? `Too long: aim for about ${t.maxWords} words or fewer.` : `Length OK (limit about ${t.maxWords}).`);
+      const hasXml = /<([a-z_]+)>[\s\S]*?<\/\1>/i.test(state.prompt);
+      const hasMd = /^#{1,6}\s+\S/m.test(state.prompt);
+      if (t.structure === "xml" && !hasXml) lines.push("Structure: expected sections in XML tags such as <context> and <task>; none found.");
+      else if (t.structure === "markdown" && !hasMd) lines.push("Structure: expected Markdown headings (## Task ...); none found.");
+      else if (t.structure === "plain" && (hasXml || hasMd)) lines.push("Structure: this tool works best with plain sentences; remove headings and tags.");
+      else lines.push("Structure OK.");
+      lines.push("Style rules:\n" + t.style.map((s) => `- ${s}`).join("\n"));
+      return lines.join("\n");
     },
   };
 }
 
-export function defaultTools(opts: { search?: SearchFn } = {}): ToolRegistry {
-  return new ToolRegistry([webSearchTool(opts.search), calculatorTool()]);
+/** Placeholders the person must fill in, plus malformed ones. */
+export function checkPlaceholdersTool(state: DraftState): Tool {
+  return {
+    name: "check_placeholders",
+    description: "List the {{PLACEHOLDERS}} the person must fill in, and flag malformed ones like {NAME} or [NAME].",
+    inputHint: "none (use an empty string)",
+    async run() {
+      const good = [...new Set(state.prompt.match(/\{\{[A-Z0-9_ ]+\}\}/g) ?? [])];
+      const bad = [...new Set(state.prompt.match(/(?<!\{)\{[A-Z][A-Z0-9_]+\}(?!\})|\[[A-Z][A-Z0-9_]{2,}\]/g) ?? [])];
+      const lines = [good.length ? `Placeholders (${good.length}): ${good.join(", ")}` : "No placeholders."];
+      if (good.length > 6) lines.push("Many placeholders: keep only material the person must supply; assume sensible defaults for the rest.");
+      if (bad.length) lines.push(`Malformed (use {{UPPER_CASE}}): ${bad.join(", ")}`);
+      return lines.join("\n");
+    },
+  };
+}
+
+/** The offline tools the self-check loop uses. Nothing leaves the machine. */
+export function selfCheckTools(state: DraftState): ToolRegistry {
+  return new ToolRegistry([checkQualityTool(state), checkTargetTool(state), checkPlaceholdersTool(state)]);
 }

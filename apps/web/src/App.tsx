@@ -55,7 +55,7 @@ export default function App() {
   const [input, setInput] = useState("");
   const [target, setTarget] = useState(localStorage.getItem("pi.target") ?? "claude");
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
-  const [research, setResearch] = useState(localStorage.getItem("pi.research") === "yes");
+  const [selfCheck, setSelfCheck] = useState(localStorage.getItem("pi.selfcheck") === "yes");
   const [stage, setStage] = useState<Stage>("idle");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -75,7 +75,7 @@ export default function App() {
   useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
   useEffect(() => { localStorage.setItem("pi.target", target); }, [target]);
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
-  useEffect(() => { localStorage.setItem("pi.research", research ? "yes" : "no"); }, [research]);
+  useEffect(() => { localStorage.setItem("pi.selfcheck", selfCheck ? "yes" : "no"); }, [selfCheck]);
 
   const busy = stage === "analyzing" || stage === "composing";
   const resultRef = useRef<HTMLElement>(null);
@@ -90,7 +90,7 @@ export default function App() {
     setError("");
     setStage("composing");
     try {
-      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, research });
+      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, selfCheck });
       setResult(r);
       setEdited(r.prompt);
       setRating(null); setNote(""); setNoteSent(false);
@@ -285,19 +285,19 @@ export default function App() {
                     </label>
                     <label
                       className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-zinc-700 select-none dark:text-zinc-300"
-                      title="Before writing, the tool checks facts such as versions or numbers. Takes a few extra seconds."
+                      title="After writing, the tool checks its own prompt (quality checks, fit for the tool, placeholders) and fixes what fails. Works offline. Takes a few extra model calls."
                     >
                       <input
                         type="checkbox"
-                        checked={research}
-                        onChange={(e) => setResearch(e.target.checked)}
+                        checked={selfCheck}
+                        onChange={(e) => setSelfCheck(e.target.checked)}
                         className="size-4 rounded accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
                       />
-                      Look things up first (slower)
+                      Self-check and fix (slower)
                     </label>
                   </div>
                   <Button type="submit" variant="primary" loading={busy} disabled={!input.trim()} className="ml-auto shrink-0 whitespace-nowrap px-6" title="Shortcut: ⌘/Ctrl + Enter">
-                    {stage === "analyzing" ? "Reading..." : stage === "composing" ? (research ? "Researching..." : "Writing prompt...") : "Improve prompt"}
+                    {stage === "analyzing" ? "Reading..." : stage === "composing" ? (selfCheck ? "Writing & checking..." : "Writing prompt...") : "Improve prompt"}
                   </Button>
                 </div>
 
@@ -346,7 +346,7 @@ export default function App() {
                 <Card>
                   <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
                     <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
-                    {research ? "Looking things up, then writing and reviewing your prompt. This can take 20 to 60 seconds." : "Writing and reviewing your prompt. This can take 10 to 30 seconds."}
+                    {selfCheck ? "Writing your prompt, then checking and fixing it. This can take 20 to 60 seconds." : "Writing and reviewing your prompt. This can take 10 to 30 seconds."}
                   </div>
                 </Card>
               )}
@@ -413,24 +413,26 @@ export default function App() {
                       <Button type="submit" disabled={!note.trim()}>Send</Button>
                     </form>
                   )}
-                  {result.research && (
+                  {result.selfCheck && (
                     <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                       <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">
-                        What I looked up ({result.research.trace.length === 0 ? "nothing needed" : `${result.research.trace.length} step${result.research.trace.length === 1 ? "" : "s"}`})
+                        How it checked itself ({result.selfCheck.trace.length} step{result.selfCheck.trace.length === 1 ? "" : "s"}, {result.selfCheck.rolledBack || result.selfCheck.revisions === 0 ? "no changes kept" : `${result.selfCheck.revisions} fix${result.selfCheck.revisions === 1 ? "" : "es"}`})
                       </summary>
-                      {result.research.trace.length > 0 && (
+                      {result.selfCheck.trace.length > 0 && (
                         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-zinc-600 dark:text-zinc-400">
-                          {result.research.trace.map((s, i) => (
+                          {result.selfCheck.trace.map((s, i) => (
                             <li key={i}>
-                              <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">{s.action}({s.input})</span>
+                              <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">{s.action === "revise" ? "revise prompt" : s.action}</span>
                               {s.thought && <span className="block">{s.thought}</span>}
                               {s.observation && <span className="mt-0.5 block whitespace-pre-wrap text-xs text-zinc-500 dark:text-zinc-500">→ {s.observation.slice(0, 400)}</span>}
                             </li>
                           ))}
                         </ol>
                       )}
-                      <p className="mt-3 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">
-                        {result.research.findings ? `Used in the prompt:\n${result.research.findings}` : "No facts were added to the prompt."}
+                      <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+                        {result.selfCheck.rolledBack
+                          ? "Its changes scored lower than the first draft, so the first draft was kept."
+                          : `Quality score during self-check: ${result.selfCheck.before} → ${result.selfCheck.after}.`}
                       </p>
                     </details>
                   )}

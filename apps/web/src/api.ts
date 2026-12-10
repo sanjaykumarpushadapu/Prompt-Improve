@@ -3,7 +3,6 @@ export interface ClarifyingQuestion { id: string; question: string; defaultAnswe
 export interface Analysis {
   taskType: string; goal: string; audience?: string; inputs: string[]; constraints: string[];
   desiredOutput?: string; missing: string[]; questions: ClarifyingQuestion[]; needsReasoning: boolean;
-  needsResearch?: boolean;
 }
 export interface QualityCheck { id: string; label: string; passed: boolean; tip: string }
 export interface QualityReport { score: number; checks: QualityCheck[] }
@@ -11,10 +10,13 @@ export interface ImproveResult {
   id: string;
   input: string; target: string; analysis: Analysis; answers: Record<string, string>;
   prompt: string; notes: string[]; before: QualityReport; after: QualityReport;
-  research?: ResearchResult;
+  selfCheck?: SelfCheckResult;
 }
-export interface ResearchStep { thought: string; action: string; input: string; observation?: string }
-export interface ResearchResult { findings: string; trace: ResearchStep[]; stoppedBy: "finish" | "max-steps" | "repeat" | "parse-errors" }
+export interface SelfCheckStep { thought: string; action: string; input: string; observation?: string }
+export interface SelfCheckResult {
+  prompt: string; trace: SelfCheckStep[]; stoppedBy: "finish" | "max-steps" | "repeat" | "parse-errors";
+  revisions: number; before: number; after: number; rolledBack: boolean;
+}
 export interface Config {
   provider: string; model: string | null; setupError: string | null;
   keys: { anthropic: boolean; openai: boolean };
@@ -44,7 +46,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   config: () => call<Config>("/api/config"),
   analyze: (b: { input: string; mode: Mode; context?: string; provider?: string }) => call<{ analysis: Analysis }>("/api/analyze", b),
-  improve: (b: { input: string; mode: Mode; target: string; context?: string; provider?: string; analysis?: Analysis; answers?: Record<string, string>; research?: boolean }) =>
+  improve: (b: { input: string; mode: Mode; target: string; context?: string; provider?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }) =>
     call<ImproveResult>("/api/improve", b),
   stats: () => call<UsageStats>("/api/stats"),
   /** Fire-and-forget: feedback must never block or break the UI. */

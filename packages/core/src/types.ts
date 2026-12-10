@@ -1,5 +1,4 @@
-import type { ReActResult } from "./agent/react.js";
-import type { ToolRegistry } from "./agent/tools.js";
+import type { SelfCheckResult } from "./agent/react.js";
 
 export type TaskType =
   | "coding"
@@ -61,8 +60,6 @@ export interface Analysis {
   missing: string[];
   questions: ClarifyingQuestion[];
   needsReasoning: boolean;
-  /** True if looking up current facts (versions, APIs, numbers) would change the prompt. */
-  needsResearch: boolean;
 }
 
 export interface QualityCheck {
@@ -99,20 +96,20 @@ export interface ImproveOptions {
   /** Answers to the analysis questions, keyed by question id (used with `analysis`). */
   answers?: Record<string, string>;
   /**
-   * Run a ReAct research step before composing. `true` uses the default tools.
-   * "auto" researches only when the analysis says needsResearch.
+   * After compose and critique, run a ReAct self-check loop: the model checks the draft with
+   * offline tools (quality score, target fit, placeholders), revises, and re-checks.
    */
-  research?: boolean | "auto" | ResearchOptions;
+  selfCheck?: boolean | SelfCheckSettings;
 }
 
-export interface ResearchOptions {
-  tools?: ToolRegistry;
+export interface SelfCheckSettings {
+  /** Tool calls plus revisions (default 6). */
   maxSteps?: number;
-  /** Research only when the analysis says needsResearch. */
-  auto?: boolean;
+  /** Default 3. */
+  maxRevisions?: number;
 }
 
-export type PipelineStep = "analyze" | "clarify" | "research" | "compose" | "critique" | "adapt" | "done";
+export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "self-check" | "adapt" | "done";
 
 export interface ImproveResult {
   input: string;
@@ -124,6 +121,6 @@ export interface ImproveResult {
   notes: string[];
   before: QualityReport;
   after: QualityReport;
-  /** Present when the research step ran. */
-  research?: ReActResult;
+  /** Present when the self-check loop ran. */
+  selfCheck?: SelfCheckResult;
 }
