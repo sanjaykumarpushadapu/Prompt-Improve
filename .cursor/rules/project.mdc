@@ -1,0 +1,14 @@
+---
+description: Project-wide guidance for Prompt Improver (see AGENTS.md)
+globs:
+alwaysApply: true
+---
+
+The canonical instructions for this repo are in @AGENTS.md. Follow them.
+
+Key points:
+- TypeScript npm-workspaces monorepo: `packages/core` (engine), `apps/server` (API), `apps/web` (React 19 + Vite + Tailwind v4).
+- Desktop-only web app: no responsive or mobile rules.
+- Before finishing: `npm test` and `npm run typecheck` must pass.
+- Reuse `apps/web/src/components/ui.tsx`. Every colour needs a `dark:` variant.
+- No new dependencies without asking. Never read or commit `.env` or any API key or token.

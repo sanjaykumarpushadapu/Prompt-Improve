@@ -1,0 +1,102 @@
+# AGENTS.md
+
+Canonical instructions for AI coding agents working in this repo (Claude Code, Codex, Cursor, GitHub Copilot).
+Tool-specific files (`CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/project.mdc`) point here.
+
+## Project overview
+
+Prompt Improver is a local web app: the user types a rough request in plain words and gets back a
+structured, best-practice prompt to paste into another AI tool (Claude, ChatGPT, Codex, Claude Code,
+GitHub Copilot, Microsoft 365 Copilot, local models). If the request is vague, it asks up to 3
+clarifying questions first, each with a default answer.
+
+- Web app only, **desktop only**. Do not add mobile breakpoints, responsive rules or a hamburger menu.
+- The CLI was removed on purpose. Do not re-add it unless asked.
+- TypeScript everywhere, ESM (`"type": "module"`), npm workspaces. Node `>=20` per `package.json`
+  (`process.loadEnvFile` in `packages/core/src/env.ts` needs Node 20.12+).
+
+## Repository structure
+
+- `packages/core/` – the engine, no UI. Built with `tsc` to `dist/`; the server imports `@prompt-improver/core` from there.
+  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → adapt (`PromptEngine.improve`).
+  - `src/prompts.ts` – system prompts for each model call.
+  - `src/rules/principles.ts`, `src/rules/templates.ts` – prompt-engineering rules and per-task templates (plain data).
+  - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
+  - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `openai`, `ollama`; `index.ts` has `createProvider`.
+  - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
+  - `src/env.ts` – loads the nearest `.env` upward from the cwd.
+  - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
+- `apps/server/` – `node:http` API (`GET /api/config`, `POST /api/score`, `/api/analyze`, `/api/improve`); also serves `apps/web/dist` in production. Keeps API keys out of the browser.
+- `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
+  - `src/App.tsx` – the single page (header, history sidebar, one centered column).
+  - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
+  - `src/components/ThemeToggle.tsx`, `src/theme/ThemeProvider.tsx` – dark/light theme (class `dark` on `<html>`, saved in `localStorage` key `pi.theme`).
+  - `src/styles.css` – Tailwind import, `@custom-variant dark`, design tokens in `@theme` (`accent-*` colours, `rounded-card`, `shadow-card`).
+  - `src/api.ts` – fetch client; its types mirror core types by hand (no Node imports in the browser bundle).
+  - `index.html` – inline script applies the theme before first paint.
+- `scripts/dev.mjs` – runs server and web dev servers together.
+- `evals/samples.json` – sample requests for manually checking prompt quality.
+- `.env.example` – documented LLM settings. `.env` is git-ignored and holds secrets.
+
+## Commands (run from the repo root)
+
+| Task | Command | Notes |
+| --- | --- | --- |
+| Install | `npm install` | |
+| Dev | `npm run dev` | Builds core, then API on :8787 + Vite on http://localhost:5173 (proxies `/api`) |
+| Build all | `npm run build` | core → server + web |
+| Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
+| Tests | `npm test` | Core tests only, no network or API keys needed |
+| One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
+| Type check | `npm run typecheck` | core, server and web |
+
+- After changing `packages/core/src`, rebuild core (`npm run build -w @prompt-improver/core`) before the server sees it. `npm run dev` does this once at start.
+- TODO: no linter or formatter is configured (no ESLint/Prettier config found). Ask before adding one.
+- TODO: no CI workflow exists in the repo.
+- TODO: there are no tests for `apps/web` or `apps/server`.
+
+## Code style and conventions
+
+Follow what the existing code does:
+- Strict TypeScript (`tsconfig.base.json`), ES2022, `NodeNext` modules: relative imports in core and server end in `.js`.
+- 2-space indent, double quotes, semicolons, trailing commas.
+- No new runtime dependencies in core or server. Providers call HTTP APIs with plain `fetch`; don't add SDKs.
+- Web: style with Tailwind utility classes. Reuse the components in `ui.tsx` instead of repeating long class strings.
+  Every colour needs a `dark:` variant. Use the `accent-*` tokens for the accent colour, never hard-coded hex values.
+- Keep prompt-engineering behaviour in data files (`rules/`, `targets/`) rather than in engine code.
+- New providers implement `Provider` from `src/types.ts`, are registered in `providers/index.ts`, and get a test with a fake `fetch` or a fake executable (see `test/providers.test.ts`).
+- Engine tests use `ScriptedProvider`; never call a real model in tests.
+- Treat empty `.env` values as unset (see `createProvider`).
+
+## Boundaries
+
+Always:
+- Run `npm test` and `npm run typecheck` before saying you're done.
+- Keep `.env.example` and the README's `.env` table in sync when you add or rename a setting.
+- Keep existing features working: clarifying questions, target selector, copy, history (`localStorage` key `pi.history`), theme toggle.
+
+Ask first:
+- Adding a dependency, a linter or formatter, CI, or a new app or package.
+- Changing the API routes or response shapes (the `apps/web/src/api.ts` types must match).
+- Changing the engine pipeline steps or the scoring rules in `score.ts`.
+- Any layout change beyond what was asked. The user has given specific layout feedback before.
+
+Never:
+- Read, print or commit `.env`, or put API keys or tokens (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`) in code, logs or docs.
+- Send `ANTHROPIC_API_KEY` to the `claude-code` provider's child process. It is stripped on purpose so the user's Claude plan is used.
+- Call paid model APIs from tests.
+- Commit `node_modules/` or `dist/`.
+
+## Workflow
+
+- Default branch: `main`.
+- TODO: branch naming and commit message conventions are not established. Ask the user.
+- TODO: no remote or PR process is set up yet (a private GitHub repo `prompt-improver` was planned but doesn't exist).
+- The user reviews and commits changes themselves. Don't commit unless asked.
+
+## Definition of done
+
+- `npm test` passes and `npm run typecheck` is clean.
+- `npm run build` succeeds.
+- For UI changes: checked in the browser in both light and dark themes at 1280, 1440 and 1920 px, with no overflow or clipped content.
+- Docs (`README.md`, `.env.example`, this file) are updated if commands, settings or structure changed.
