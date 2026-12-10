@@ -31,6 +31,7 @@ Production-style: `npm run build && npm start` serves the built React app and th
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | OpenAI or any OpenAI-compatible server (LM Studio, vLLM...) |
 | `OLLAMA_HOST` | Local Ollama, default `http://localhost:11434` |
 | `PORT`, `HOST` | API server address |
+| `EVENTS_FILE` | Where the feedback log is written (default `data/events.jsonl`) |
 
 ### Use your Claude Pro/Max plan (no API key)
 
@@ -55,9 +56,14 @@ your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─►
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
 - `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/config`); keeps your API keys off the browser and serves the built web app
 - `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`
-- `evals/samples.json` – sample requests for checking prompt quality when rules change
+- `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
 
 Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` to change how prompts are written.
+
+## Feedback and measuring quality
+
+- Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. The sidebar shows your usage stats.
+- `npm run eval` runs the 32 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls.
 
 ## Development
 

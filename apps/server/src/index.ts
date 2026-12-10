@@ -1,15 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PromptEngine,
   TARGETS,
   TARGET_IDS,
+  EventStore,
   createProvider,
+  editRatio,
   isTargetId,
   loadEnv,
   scorePrompt,
+  summarize,
+  type FeedbackEvent,
   type Analysis,
   type Mode,
   type ProviderName,
@@ -18,6 +23,8 @@ import {
 const envFile = loadEnv();
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "127.0.0.1";
+// Feedback log (JSON Lines). Lives next to .env by default: <project>/data/events.jsonl
+const events = new EventStore(process.env.EVENTS_FILE || join(envFile ? dirname(envFile) : process.cwd(), "data", "events.jsonl"));
 const WEB_DIST = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../web/dist");
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -97,15 +104,50 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && path === "/api/improve") {
       const body = await readBody(req);
-      const { engine } = engineFor(body);
+      const { provider, engine } = engineFor(body);
+      const started = Date.now();
+      const mode = (body.mode ?? "guided") as Mode;
       const result = await engine.improve(String(body.input ?? ""), {
         target: checkTarget(body.target),
-        mode: (body.mode ?? "guided") as Mode,
+        mode,
         context: body.context || undefined,
         analysis: body.analysis as Analysis | undefined,
         answers: body.answers ?? undefined,
       });
-      return send(res, 200, result);
+      const id = randomUUID();
+      // Logging must never break the main flow.
+      events
+        .append({
+          type: "improve", id, at: new Date().toISOString(), input: result.input, target: result.target, mode,
+          provider: provider.name, taskType: result.analysis.taskType, questions: result.analysis.questions.length,
+          answers: result.answers, prompt: result.prompt, before: result.before.score, after: result.after.score,
+          ms: Date.now() - started,
+        })
+        .catch((e) => console.error("Could not write event log:", e.message));
+      return send(res, 200, { ...result, id });
+    }
+    if (req.method === "POST" && path === "/api/feedback") {
+      const body = await readBody(req);
+      const id = String(body.id ?? "");
+      if (!id) return send(res, 400, { error: "Missing id" });
+      const at = new Date().toISOString();
+      let event: FeedbackEvent;
+      if (body.type === "rating" && (body.value === 1 || body.value === -1)) {
+        event = { type: "rating", id, at, value: body.value, ...(body.note ? { note: String(body.note).slice(0, 2000) } : {}) };
+      } else if (body.type === "copy") {
+        const original = String(body.original ?? "");
+        const copied = String(body.copied ?? original);
+        event = { type: "copy", id, at, edited: copied !== original, editRatio: Math.round(editRatio(original, copied) * 1000) / 1000 };
+      } else if (body.type === "regenerate") {
+        event = { type: "regenerate", id, at };
+      } else {
+        return send(res, 400, { error: "Unknown feedback type" });
+      }
+      await events.append(event);
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && path === "/api/stats") {
+      return send(res, 200, { file: events.file, ...summarize(await events.readAll()) });
     }
     if (path.startsWith("/api/")) return send(res, 404, { error: "Not found" });
     if (req.method === "GET") return serveStatic(req, res);

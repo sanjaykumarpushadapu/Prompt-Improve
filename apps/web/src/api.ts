@@ -7,6 +7,7 @@ export interface Analysis {
 export interface QualityCheck { id: string; label: string; passed: boolean; tip: string }
 export interface QualityReport { score: number; checks: QualityCheck[] }
 export interface ImproveResult {
+  id: string;
   input: string; target: string; analysis: Analysis; answers: Record<string, string>;
   prompt: string; notes: string[]; before: QualityReport; after: QualityReport;
 }
@@ -16,6 +17,14 @@ export interface Config {
   targets: { id: string; label: string }[];
 }
 export type Mode = "quick" | "guided" | "expert";
+export interface UsageStats {
+  prompts: number; rated: number; thumbsUpRate: number | null; copied: number;
+  copyWithoutEditRate: number | null; regenerated: number; avgQuestions: number | null; avgSeconds: number | null;
+}
+export type Feedback =
+  | { id: string; type: "rating"; value: 1 | -1; note?: string }
+  | { id: string; type: "copy"; original: string; copied: string }
+  | { id: string; type: "regenerate" };
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
@@ -33,4 +42,7 @@ export const api = {
   analyze: (b: { input: string; mode: Mode; context?: string; provider?: string }) => call<{ analysis: Analysis }>("/api/analyze", b),
   improve: (b: { input: string; mode: Mode; target: string; context?: string; provider?: string; analysis?: Analysis; answers?: Record<string, string> }) =>
     call<ImproveResult>("/api/improve", b),
+  stats: () => call<UsageStats>("/api/stats"),
+  /** Fire-and-forget: feedback must never block or break the UI. */
+  feedback: (b: Feedback) => { call("/api/feedback", b).catch(() => {}); },
 };

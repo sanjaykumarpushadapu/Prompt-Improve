@@ -24,9 +24,11 @@ clarifying questions first, each with a default answer.
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
   - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `openai`, `ollama`; `index.ts` has `createProvider`.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
+  - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
+  - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
   - `src/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
-- `apps/server/` – `node:http` API (`GET /api/config`, `POST /api/score`, `/api/analyze`, `/api/improve`); also serves `apps/web/dist` in production. Keeps API keys out of the browser.
+- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Every improve run gets an `id` and is logged; feedback (rating, copy, regenerate) refers to that `id`.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, history sidebar, one centered column).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
@@ -35,7 +37,9 @@ clarifying questions first, each with a default answer.
   - `src/api.ts` – fetch client; its types mirror core types by hand (no Node imports in the browser bundle).
   - `index.html` – inline script applies the theme before first paint.
 - `scripts/dev.mjs` – runs server and web dev servers together.
-- `evals/samples.json` – sample requests for manually checking prompt quality.
+- `scripts/eval.mjs` – runs `evals/cases.json` through the engine and an LLM judge; writes `evals/results/<timestamp>.json` (git-ignored) and compares with the previous run.
+- `evals/cases.json` – 32 regression cases (`id`, `input`, `target`, `expect`).
+- `data/events.jsonl` – local feedback log (git-ignored; override with `EVENTS_FILE`). Contains the user's prompts: never commit or print it.
 - `.env.example` – documented LLM settings. `.env` is git-ignored and holds secrets.
 
 ## Commands (run from the repo root)
@@ -49,6 +53,7 @@ clarifying questions first, each with a default answer.
 | Tests | `npm test` | Core tests only, no network or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |
+| Eval | `npm run eval -- --limit 5` | Calls the configured model (uses plan limits or API credit). Flags: `--only id1,id2`, `--concurrency 2`, `--judge <provider>`, `--label name` |
 
 - After changing `packages/core/src`, rebuild core (`npm run build -w @prompt-improver/core`) before the server sees it. `npm run dev` does this once at start.
 - TODO: no linter or formatter is configured (no ESLint/Prettier config found). Ask before adding one.
@@ -79,12 +84,14 @@ Ask first:
 - Adding a dependency, a linter or formatter, CI, or a new app or package.
 - Changing the API routes or response shapes (the `apps/web/src/api.ts` types must match).
 - Changing the engine pipeline steps or the scoring rules in `score.ts`.
+- Changing `prompts.ts`, `rules/` or `targets/` without running `npm run eval` before and after and reporting both scores.
+- Editing or removing existing cases in `evals/cases.json` (adding cases is fine; changed cases make runs incomparable).
 - Any layout change beyond what was asked. The user has given specific layout feedback before.
 
 Never:
 - Read, print or commit `.env`, or put API keys or tokens (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`) in code, logs or docs.
 - Send `ANTHROPIC_API_KEY` to the `claude-code` provider's child process. It is stripped on purpose so the user's Claude plan is used.
-- Call paid model APIs from tests.
+- Call paid model APIs from tests. `npm run eval` is not a test; run it only when asked or when changing engine prompts.
 - Commit `node_modules/` or `dist/`.
 
 ## Workflow

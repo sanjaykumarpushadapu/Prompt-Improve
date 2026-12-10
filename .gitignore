@@ -39,3 +39,7 @@ Thumbs.db
 # Misc
 *.tgz
 _to_delete/
+
+# Local data: feedback log and eval results
+data/
+evals/results/

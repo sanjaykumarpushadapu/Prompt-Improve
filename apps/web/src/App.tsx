@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Analysis, type Config, type ImproveResult } from "./api";
+import { api, type Analysis, type Config, type ImproveResult, type UsageStats } from "./api";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Alert, Button, Card, Field, ScoreBadge, Select, Spinner, TextArea, TextInput } from "./components/ui";
 
@@ -16,6 +16,31 @@ function loadHistory(): HistoryItem[] {
   try { return JSON.parse(localStorage.getItem("pi.history") ?? "[]"); } catch { return []; }
 }
 
+function RateButton({ up, active, onClick }: { up: boolean; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={up ? "Useful" : "Not useful"}
+      title={up ? "Useful" : "Not useful"}
+      className={
+        "inline-flex size-9 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500 " +
+        (active
+          ? up
+            ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-400"
+            : "border-red-600 bg-red-50 text-red-700 dark:border-red-500 dark:bg-red-500/10 dark:text-red-400"
+          : "border-zinc-300 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100")
+      }
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" className={"size-4" + (up ? "" : " rotate-180")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M7 10v11M7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 21H7" />
+        <path d="M3 10h4v11H3z" />
+      </svg>
+    </button>
+  );
+}
+
 export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
@@ -28,9 +53,16 @@ export default function App() {
   const [result, setResult] = useState<ImproveResult | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [edited, setEdited] = useState("");
+  const [rating, setRating] = useState<1 | -1 | null>(null);
+  const [note, setNote] = useState("");
+  const [noteSent, setNoteSent] = useState(false);
+  const [stats, setStats] = useState<UsageStats | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
 
   useEffect(() => { api.config().then(setConfig).catch((e) => setConfigError(e.message)); }, []);
+  // Refresh usage stats when a new result arrives or is rated.
+  useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
   useEffect(() => { localStorage.setItem("pi.target", target); }, [target]);
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
 
@@ -49,6 +81,8 @@ export default function App() {
     try {
       const r = await api.improve({ input, mode, target, analysis: a, answers: ans });
       setResult(r);
+      setEdited(r.prompt);
+      setRating(null); setNote(""); setNoteSent(false);
       setStage("done");
       const next = [{ at: Date.now(), input, target, prompt: r.prompt }, ...history].slice(0, 30);
       setHistory(next);
@@ -74,6 +108,30 @@ export default function App() {
       setError(e.message);
       setStage("idle");
     }
+  }
+
+  function copyResult() {
+    if (!result) return;
+    copy(edited, "result");
+    api.feedback({ id: result.id, type: "copy", original: result.prompt, copied: edited });
+  }
+
+  function rate(value: 1 | -1) {
+    if (!result) return;
+    setRating(value);
+    api.feedback({ id: result.id, type: "rating", value });
+  }
+
+  function sendNote() {
+    if (!result || !note.trim()) return;
+    api.feedback({ id: result.id, type: "rating", value: -1, note: note.trim() });
+    setNoteSent(true);
+  }
+
+  function regenerate() {
+    if (!result) return;
+    api.feedback({ id: result.id, type: "regenerate" });
+    compose(analysis ?? undefined, analysis ? answers : undefined);
   }
 
   async function copy(text: string, key: string) {
@@ -138,6 +196,13 @@ export default function App() {
                 </li>
               ))}
             </ul>
+          )}
+          {stats && stats.prompts > 0 && (
+            <div className="mt-auto shrink-0 border-t border-zinc-200 px-4 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              <p className="font-medium text-zinc-700 dark:text-zinc-300">Your usage</p>
+              <p className="mt-1">{stats.prompts} prompts · {stats.rated} rated{stats.thumbsUpRate !== null && ` · ${Math.round(stats.thumbsUpRate * 100)}% useful`}</p>
+              {stats.copyWithoutEditRate !== null && <p>{Math.round(stats.copyWithoutEditRate * 100)}% copied without edits</p>}
+            </div>
           )}
         </aside>
 
@@ -277,16 +342,33 @@ export default function App() {
                     </div>
                   }
                 >
-                  <div className="mb-4 flex gap-3">
-                    <Button variant="primary" onClick={() => copy(result.prompt, "result")}>
+                  <div className="mb-4 flex items-center gap-3">
+                    <Button variant="primary" onClick={copyResult}>
                       {copied === "result" ? "Copied" : "Copy prompt"}
                     </Button>
+                    <Button onClick={regenerate}>Regenerate</Button>
                     <Button onClick={() => { setStage("idle"); setResult(null); setInput(""); }}>New prompt</Button>
+                    <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this prompt">
+                      <span className="mr-1 text-[13px] text-zinc-500 dark:text-zinc-400">Useful?</span>
+                      <RateButton up active={rating === 1} onClick={() => rate(1)} />
+                      <RateButton up={false} active={rating === -1} onClick={() => rate(-1)} />
+                    </div>
                   </div>
-                  <span className="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : ""}</span>
-                  <pre className="max-h-[32rem] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
-                    {result.prompt}
-                  </pre>
+                  <span className="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : rating ? "Thanks for the feedback" : ""}</span>
+                  {rating === -1 && !noteSent && (
+                    <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); sendNote(); }}>
+                      <TextInput aria-label="What was wrong?" placeholder="What was wrong? (optional, helps the tool learn)" value={note} onChange={(e) => setNote(e.target.value)} />
+                      <Button type="submit" disabled={!note.trim()}>Send</Button>
+                    </form>
+                  )}
+                  <label htmlFor="result-prompt" className="mb-1.5 block text-[13px] text-zinc-500 dark:text-zinc-400">You can edit the prompt before copying.</label>
+                  <TextArea
+                    id="result-prompt"
+                    value={edited}
+                    onChange={(e) => setEdited(e.target.value)}
+                    rows={Math.min(24, Math.max(8, edited.split("\n").length + 1))}
+                    className="font-mono text-[13px]"
+                  />
                   {result.notes.length > 0 && (
                     <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                       <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">

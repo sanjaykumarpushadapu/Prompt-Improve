@@ -1,0 +1,194 @@
+[
+  {
+    "id": "paper-fit",
+    "input": "summarize this paper and tell me if the method works for my project",
+    "target": "claude",
+    "expect": "Asks for the paper via a placeholder; asks for method, results, limitations, and fit for the person's project; project details as placeholder or question default."
+  },
+  {
+    "id": "article-simple",
+    "input": "explain this article simply",
+    "target": "chatgpt",
+    "expect": "Placeholder for article; plain-language level; a length limit."
+  },
+  {
+    "id": "react-list-slow",
+    "input": "my react app is slow when the list has 5000 items, fix it",
+    "target": "github-copilot",
+    "expect": "Short and code-focused; mentions virtualization or memoization as things to check; references the component file."
+  },
+  {
+    "id": "repo-tests-payment",
+    "input": "go through my repo and add tests for the payment module",
+    "target": "codex",
+    "expect": "Agent task: explore first, which files, test framework placeholder, run tests, do not change production code, summary at end."
+  },
+  {
+    "id": "dark-mode-toggle",
+    "input": "add a dark mode toggle to the settings page",
+    "target": "claude-code",
+    "expect": "Files to look at, persistence of the choice, verify by running the app or tests, keep changes minimal."
+  },
+  {
+    "id": "rename-photos",
+    "input": "write a python script that renames photos by date",
+    "target": "local",
+    "expect": "Short explicit instructions; EXIF date with fallback to file date; example of output name; dry-run option."
+  },
+  {
+    "id": "manager-emails",
+    "input": "summarize last week's emails from my manager into action items",
+    "target": "m365-copilot",
+    "expect": "Goal/Context/Source/Expectations; names the source (emails from manager, last week); bullet action items with owners and dates."
+  },
+  {
+    "id": "compare-websites",
+    "input": "compare these two websites for a landing page redesign",
+    "target": "generic",
+    "expect": "Placeholders for both URLs or content; criteria (messaging, layout, CTA, performance); ranked recommendations."
+  },
+  {
+    "id": "docker-exits",
+    "input": "why does my docker container exit immediately",
+    "target": "chatgpt",
+    "expect": "Debugging: asks for Dockerfile, command and logs as placeholders; step-by-step diagnosis; likely causes."
+  },
+  {
+    "id": "csv-sales",
+    "input": "analyze this csv of sales and tell me what is going on",
+    "target": "claude",
+    "expect": "Placeholder for data or schema; questions to answer; assumptions stated; table or chart-ready output."
+  },
+  {
+    "id": "sql-slow-query",
+    "input": "this sql query is slow, make it faster",
+    "target": "chatgpt",
+    "expect": "Placeholder for query, schema, row counts and EXPLAIN output; ask for indexes and rewritten query with reasoning."
+  },
+  {
+    "id": "regex-email",
+    "input": "write a regex to validate email",
+    "target": "github-copilot",
+    "expect": "Language placeholder; trade-off between strict and practical; test examples."
+  },
+  {
+    "id": "explain-transformer",
+    "input": "explain transformers to me like I'm a backend developer",
+    "target": "claude",
+    "expect": "Audience is backend developer; analogies to familiar concepts; structured sections; length."
+  },
+  {
+    "id": "blog-post-rag",
+    "input": "write a blog post about RAG for beginners",
+    "target": "chatgpt",
+    "expect": "Audience, tone, length, outline, key points, no invented statistics."
+  },
+  {
+    "id": "api-design",
+    "input": "design a REST API for a todo app",
+    "target": "claude",
+    "expect": "Resources, endpoints, request/response examples, errors, auth; output as a table or OpenAPI."
+  },
+  {
+    "id": "refactor-function",
+    "input": "refactor this function to be cleaner",
+    "target": "github-copilot",
+    "expect": "Code placeholder or selection reference; keep behaviour; explain changes briefly."
+  },
+  {
+    "id": "k8s-crashloop",
+    "input": "my kubernetes pod is in crashloopbackoff",
+    "target": "chatgpt",
+    "expect": "Ask for kubectl describe/logs output; step-by-step diagnosis; common causes."
+  },
+  {
+    "id": "meeting-notes",
+    "input": "turn my meeting notes into a summary for the team",
+    "target": "m365-copilot",
+    "expect": "Source = notes or meeting; decisions, action items with owners, open questions; short."
+  },
+  {
+    "id": "cover-letter",
+    "input": "write a cover letter for a senior frontend role",
+    "target": "claude",
+    "expect": "Placeholders for job description and CV highlights; length; tone; no invented achievements."
+  },
+  {
+    "id": "unit-test-python",
+    "input": "write unit tests for my python class",
+    "target": "codex",
+    "expect": "pytest or framework placeholder; edge cases; run tests; don't modify the class."
+  },
+  {
+    "id": "migrate-js-ts",
+    "input": "convert my javascript project to typescript",
+    "target": "claude-code",
+    "expect": "Incremental plan; tsconfig; strictness level; keep build working; verify with type check."
+  },
+  {
+    "id": "security-review",
+    "input": "check my express app for security issues",
+    "target": "claude",
+    "expect": "Code placeholder; OWASP areas; findings ranked by severity with fixes; no false certainty."
+  },
+  {
+    "id": "paper-compare",
+    "input": "compare these two papers on retrieval augmented generation",
+    "target": "claude",
+    "expect": "Placeholders for both papers; dimensions of comparison; table; cite sections."
+  },
+  {
+    "id": "website-seo",
+    "input": "review my website for seo",
+    "target": "generic",
+    "expect": "URL or page content placeholder; specific checks; prioritized fixes."
+  },
+  {
+    "id": "data-pipeline",
+    "input": "build a data pipeline that loads csv files into postgres every night",
+    "target": "codex",
+    "expect": "Language/tooling placeholders; scheduling; idempotency; error handling; tests."
+  },
+  {
+    "id": "translate-docs",
+    "input": "translate my README into hindi",
+    "target": "chatgpt",
+    "expect": "Keep code blocks and formatting unchanged; technical terms policy."
+  },
+  {
+    "id": "interview-prep",
+    "input": "help me prepare for a system design interview",
+    "target": "claude",
+    "expect": "Level and target company placeholders; practice format; feedback structure."
+  },
+  {
+    "id": "excel-formula",
+    "input": "excel formula to find duplicates across two sheets",
+    "target": "m365-copilot",
+    "expect": "Sheet and column names as placeholders; formula plus explanation."
+  },
+  {
+    "id": "agent-research",
+    "input": "research the best vector databases and give me a recommendation",
+    "target": "claude",
+    "expect": "Criteria (scale, cost, hosting); comparison table; cite sources; state uncertainty."
+  },
+  {
+    "id": "ollama-chat",
+    "input": "write a simple chatbot that uses ollama",
+    "target": "local",
+    "expect": "Language choice; minimal code; example run; keep instructions literal and short."
+  },
+  {
+    "id": "vague-help",
+    "input": "help me with my code",
+    "target": "generic",
+    "expect": "Very vague: should rely on placeholders/questions for language, problem and code rather than inventing a task."
+  },
+  {
+    "id": "ci-github-actions",
+    "input": "set up github actions to run my tests",
+    "target": "claude-code",
+    "expect": "Detect test command from repo; workflow file path; matrix optional; verify syntax."
+  }
+]

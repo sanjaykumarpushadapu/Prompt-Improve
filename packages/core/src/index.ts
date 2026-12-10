@@ -8,3 +8,5 @@ export type { TargetProfile } from "./targets/profiles.js";
 export { TEMPLATES } from "./rules/templates.js";
 export { PRINCIPLES } from "./rules/principles.js";
 export * from "./env.js";
+export * from "./events.js";
+export * from "./eval.js";
