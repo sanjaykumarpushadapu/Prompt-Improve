@@ -1,0 +1,12 @@
+[
+  { "input": "summarize this paper and tell me if the method works for my project", "target": "claude" },
+  { "input": "explain this article simply", "target": "chatgpt" },
+  { "input": "my react app is slow when the list has 5000 items, fix it", "target": "github-copilot" },
+  { "input": "go through my repo and add tests for the payment module", "target": "codex" },
+  { "input": "add a dark mode toggle to the settings page", "target": "claude-code" },
+  { "input": "write a python script that renames photos by date", "target": "local" },
+  { "input": "summarize last week's emails from my manager into action items", "target": "m365-copilot" },
+  { "input": "compare these two websites for a landing page redesign", "target": "generic" },
+  { "input": "why does my docker container exit immediately", "target": "chatgpt" },
+  { "input": "analyze this csv of sales and tell me what is going on", "target": "claude" }
+]

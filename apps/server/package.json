@@ -1,0 +1,12 @@
+{
+  "name": "@prompt-improver/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p .",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": { "@prompt-improver/core": "0.1.0" }
+}

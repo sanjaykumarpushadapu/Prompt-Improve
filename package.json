@@ -1,0 +1,26 @@
+{
+  "name": "prompt-improver",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Turn rough plain text into high-quality prompts for any AI tool",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @prompt-improver/core && node scripts/dev.mjs",
+    "build": "npm run build -w @prompt-improver/core && npm run build -w @prompt-improver/server -w @prompt-improver/web",
+    "start": "node apps/server/dist/index.js",
+    "test": "npm test -w @prompt-improver/core",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p apps/server --noEmit && tsc -p apps/web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

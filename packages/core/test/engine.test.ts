@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PromptEngine, normalizeAnalysis, parseTagged } from "../src/engine.js";
+import { ScriptedProvider } from "./helpers.js";
+
+const analysisJson = JSON.stringify({
+  taskType: "paper-summary",
+  goal: "Understand whether a paper's method fits the person's project",
+  inputs: ["research paper"],
+  constraints: [],
+  missing: ["which paper", "the person's project"],
+  questions: [
+    { id: "q1", question: "Which paper?", defaultAnswer: "{{PASTE_PAPER_HERE}}" },
+    { id: "q2", question: "What is your project?", defaultAnswer: "a general ML project" },
+  ],
+  needsReasoning: true,
+});
+
+const composed = `<prompt>
+You are a research engineer. <document>{{PASTE_PAPER_HERE}}</document>
+<task>Summarize the method and judge fit for my RAG chatbot project.</task>
+</prompt>
+<notes>
+- Added a role
+- Put the paper before the question
+</notes>`;
+
+const critiqued = `<prompt>
+You are a senior research engineer.
+<document>{{PASTE_PAPER_HERE}}</document>
+<task>Summarize the paper and judge whether its method fits my RAG chatbot project.</task>
+<output_format>Use 5 bullets, then a verdict.</output_format>
+</prompt>
+<notes>
+- Added an output format
+</notes>`;
+
+test("guided mode asks questions, composes, critiques", async () => {
+  const provider = new ScriptedProvider([analysisJson, composed, critiqued]);
+  const engine = new PromptEngine(provider);
+  const steps: string[] = [];
+  let asked = 0;
+  const result = await engine.improve("summarize this paper and tell me if it works for my project", {
+    target: "claude",
+    askQuestions: async (qs) => {
+      asked = qs.length;
+      return { q2: "a RAG chatbot", q1: "" };
+    },
+    onStep: (s) => steps.push(s),
+  });
+
+  assert.equal(asked, 2);
+  assert.deepEqual(result.answers, { q1: "{{PASTE_PAPER_HERE}}", q2: "a RAG chatbot" });
+  assert.equal(provider.calls.length, 3);
+  assert.ok(provider.calls[0].json, "analysis asks for JSON");
+  assert.match(provider.calls[1].messages[0].content, /a RAG chatbot/);
+  assert.match(provider.calls[1].system, /XML tags/);
+  assert.match(provider.calls[1].system, /step-by-step reasoning/);
+  assert.match(result.prompt, /output_format/);
+  assert.ok(result.notes.includes("Added an output format"));
+  assert.ok(result.notes.some((n) => n.includes("{{PASTE_PAPER_HERE}}")));
+  assert.deepEqual(steps, ["analyze", "clarify", "compose", "critique", "adapt", "done"]);
+  assert.ok(result.after.score > result.before.score);
+});
+
+test("quick mode asks nothing and skips critique", async () => {
+  const provider = new ScriptedProvider([JSON.stringify({ taskType: "coding", goal: "x", questions: [{ id: "q1", question: "?", defaultAnswer: "d" }] }), composed]);
+  const engine = new PromptEngine(provider);
+  let asked = false;
+  const result = await engine.improve("write a python script to rename files", {
+    mode: "quick",
+    askQuestions: async () => {
+      asked = true;
+      return {};
+    },
+  });
+  assert.equal(asked, false);
+  assert.equal(provider.calls.length, 2);
+  assert.match(provider.calls[0].system, /up to 0 clarifying/);
+  assert.equal(result.analysis.questions.length, 0);
+});
+
+test("rejects empty input and unknown targets", async () => {
+  const engine = new PromptEngine(new ScriptedProvider([]));
+  await assert.rejects(engine.improve("   "), /empty/);
+  await assert.rejects(engine.improve("hi", { target: "nope" as any }), /Unknown target/);
+});
+
+test("normalizeAnalysis repairs bad model output", () => {
+  const a = normalizeAnalysis({ taskType: "weird" as any, questions: [{ question: "A?" }, { question: "B?" }, null as any] as any }, 1);
+  assert.equal(a.taskType, "general");
+  assert.equal(a.questions.length, 1);
+  assert.equal(a.questions[0].id, "q1");
+  assert.deepEqual(a.inputs, []);
+});
+
+test("parseTagged handles missing tags", () => {
+  assert.deepEqual(parseTagged("just a prompt"), { prompt: "just a prompt", notes: [] });
+  const r = parseTagged("<prompt>P</prompt><notes>\n- No changes needed\n</notes>");
+  assert.deepEqual(r, { prompt: "P", notes: [] });
+});
+
+test("reuses a given analysis and answers (web two-step flow)", async () => {
+  const provider = new ScriptedProvider([composed]);
+  const engine = new PromptEngine(provider);
+  const analysis = JSON.parse(analysisJson);
+  const result = await engine.improve("summarize this paper", { analysis, answers: { q2: "a RAG chatbot" }, skipCritique: true });
+  assert.equal(provider.calls.length, 1);
+  assert.deepEqual(result.answers, { q1: "{{PASTE_PAPER_HERE}}", q2: "a RAG chatbot" });
+  assert.match(provider.calls[0].messages[0].content, /a RAG chatbot/);
+});
