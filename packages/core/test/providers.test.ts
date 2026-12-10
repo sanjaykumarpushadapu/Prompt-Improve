@@ -53,3 +53,36 @@ test("empty .env values count as unset", () => {
   assert.equal(p.opts.model, undefined);
   assert.equal(p.opts.baseUrl, undefined);
 });
+
+test("claude-code provider runs `claude -p` with JSON output and no API key", async () => {
+  const { mkdtempSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { ClaudeCodeProvider } = await import("../src/providers/claude-code.js");
+  const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+  const bin = join(dir, "claude");
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
+  const a = process.argv.slice(2);
+  const sys = a[a.indexOf("--system-prompt") + 1];
+  console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify({ input, sys, hasKey: Boolean(process.env.ANTHROPIC_API_KEY), tools: a[a.indexOf("--tools") + 1], model: a.includes("--model") ? a[a.indexOf("--model") + 1] : null }) }));
+});`,
+  );
+  chmodSync(bin, 0o755);
+  process.env.ANTHROPIC_API_KEY = "should-not-leak";
+  try {
+    const p = new ClaudeCodeProvider({ command: bin, model: "sonnet" });
+    const out = JSON.parse(await p.complete({ system: "SYS", messages: [{ role: "user", content: "hello" }], json: true }));
+    assert.equal(out.input, "hello");
+    assert.match(out.sys, /^SYS[\s\S]*JSON object/);
+    assert.equal(out.hasKey, false);
+    assert.equal(out.tools, "");
+    assert.equal(out.model, "sonnet");
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+  }
+  await assert.rejects(new ClaudeCodeProvider({ command: join(dir, "missing") }).complete({ system: "", messages: [] }), /not installed/);
+  assert.equal(createProvider({ provider: "claude-code" }, {}).name, "claude-code");
+});

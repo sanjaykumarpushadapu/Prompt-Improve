@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { api, type Analysis, type Config, type ImproveResult, type QualityReport } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, type Analysis, type Config, type ImproveResult } from "./api";
+import { ThemeToggle } from "./components/ThemeToggle";
+import { Alert, Button, Card, Field, ScoreBadge, Select, Spinner, TextArea, TextInput } from "./components/ui";
 
 type Stage = "idle" | "analyzing" | "questions" | "composing" | "done";
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
@@ -14,16 +16,6 @@ function loadHistory(): HistoryItem[] {
   try { return JSON.parse(localStorage.getItem("pi.history") ?? "[]"); } catch { return []; }
 }
 
-function Score({ label, report }: { label: string; report: QualityReport }) {
-  const tone = report.score >= 80 ? "good" : report.score >= 50 ? "ok" : "low";
-  return (
-    <div className={`score ${tone}`}>
-      <span className="score-num">{report.score}</span>
-      <span className="score-label">{label}</span>
-    </div>
-  );
-}
-
 export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
@@ -35,7 +27,7 @@ export default function App() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ImproveResult | null>(null);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
 
   useEffect(() => { api.config().then(setConfig).catch((e) => setConfigError(e.message)); }, []);
@@ -43,9 +35,16 @@ export default function App() {
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
 
   const busy = stage === "analyzing" || stage === "composing";
+  const resultRef = useRef<HTMLElement>(null);
+
+  // Bring questions or the finished prompt into view when they appear.
+  useEffect(() => {
+    if (stage === "questions" || stage === "done") resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [stage]);
   const mode = askFirst ? "guided" : "quick";
 
   async function compose(a?: Analysis, ans?: Record<string, string>) {
+    setError("");
     setStage("composing");
     try {
       const r = await api.improve({ input, mode, target, analysis: a, answers: ans });
@@ -62,7 +61,7 @@ export default function App() {
 
   async function start() {
     if (!input.trim() || busy) return;
-    setError(""); setResult(null); setCopied(false);
+    setError(""); setResult(null); setCopied("");
     if (!askFirst) return compose();
     setStage("analyzing");
     try {
@@ -77,115 +76,233 @@ export default function App() {
     }
   }
 
-  async function copy(text: string) {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  async function copy(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setError("Could not copy automatically. Select the prompt text and copy it manually.");
+    }
   }
 
+  const targetLabel = config?.targets.find((t) => t.id === target)?.label ?? target;
+
+  const clearHistory = () => { setHistory([]); localStorage.removeItem("pi.history"); };
+
   return (
-    <div className="page">
-      <header>
-        <h1>Prompt Improver</h1>
-        <p className="sub">Type what you want in plain words. Get a well-structured prompt to paste anywhere.</p>
-        {config?.setupError && <p className="error">{config.setupError}</p>}
-        {configError && <p className="error">Cannot reach the server: {configError}. Run <code>npm run dev</code>.</p>}
+    <div className="flex h-dvh min-w-[1200px] flex-col">
+      {/* Header: brand left, engine status + theme right */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex items-center gap-2.5">
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-accent-600 text-sm font-bold text-white dark:bg-accent-500 dark:text-zinc-950">P</span>
+          <span className="text-[15px] font-semibold tracking-tight">Prompt Improver</span>
+        </div>
+        <div className="flex items-center gap-4">
+          {config && !config.setupError && (
+            <span className="text-[13px] text-zinc-500 dark:text-zinc-400">
+              Engine: <span className="font-medium text-zinc-700 dark:text-zinc-300">{config.provider}</span>
+            </span>
+          )}
+          <ThemeToggle />
+        </div>
       </header>
 
-      <section className="card">
-        <textarea
-          autoFocus
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start(); }}
-          placeholder="e.g. summarize this paper and tell me if it works for my project"
-          rows={5}
-        />
-        {!input && (
-          <div className="examples">
-            {EXAMPLES.map((ex) => <button key={ex} className="chip" onClick={() => setInput(ex)}>{ex}</button>)}
+      <div className="flex min-h-0 flex-1">
+        {/* Sidebar: recent prompts */}
+        <aside aria-label="Recent prompts" className="flex w-72 shrink-0 flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60">
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800">
+            <h2 className="text-[13px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Recent prompts</h2>
+            {history.length > 0 && <Button variant="ghost" size="sm" onClick={clearHistory}>Clear</Button>}
           </div>
-        )}
-        <div className="controls">
-          <label>I will use it in
-            <select value={target} onChange={(e) => setTarget(e.target.value)}>
-              {(config?.targets ?? [{ id: "claude", label: "Claude" }]).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={askFirst} onChange={(e) => setAskFirst(e.target.checked)} />
-            Ask me questions if my text is unclear
-          </label>
-          <button className="primary" disabled={busy || !input.trim()} onClick={start}>
-            {stage === "analyzing" ? "Reading..." : stage === "composing" ? "Writing prompt..." : "Improve prompt"}
-          </button>
-        </div>
-        {error && <p className="error">{error}</p>}
-      </section>
-
-      {stage === "questions" && analysis && (
-        <section className="card">
-          <h2>A few quick questions</h2>
-          <p className="muted">Leave any blank to use the suggested answer.</p>
-          {analysis.questions.map((q) => (
-            <div className="question" key={q.id}>
-              <label>{q.question}</label>
-              <input
-                value={answers[q.id] ?? ""}
-                placeholder={q.defaultAnswer}
-                onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                onKeyDown={(e) => { if (e.key === "Enter") compose(analysis, answers); }}
-              />
-            </div>
-          ))}
-          <div className="controls">
-            <button className="primary" onClick={() => compose(analysis, answers)}>Write the prompt</button>
-            <button onClick={() => compose(analysis, {})}>Skip</button>
-          </div>
-        </section>
-      )}
-
-      {stage === "composing" && <section className="card muted">Writing and reviewing your prompt...</section>}
-
-      {result && stage === "done" && (
-        <section className="card">
-          <div className="result-head">
-            <h2>Your prompt</h2>
-            <div className="scores">
-              <Score label="before" report={result.before} />
-              <span className="arrow">→</span>
-              <Score label="after" report={result.after} />
-            </div>
-          </div>
-          <pre className="prompt">{result.prompt}</pre>
-          <div className="controls">
-            <button className="primary" onClick={() => copy(result.prompt)}>{copied ? "Copied" : "Copy prompt"}</button>
-            <button onClick={() => { setStage("idle"); setResult(null); setInput(""); }}>New prompt</button>
-          </div>
-          {result.notes.length > 0 && (
-            <details>
-              <summary>What was improved</summary>
-              <ul>{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
-            </details>
+          {history.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-zinc-500 dark:text-zinc-400">Prompts you create will appear here so you can copy them again.</p>
+          ) : (
+            <ul className="min-h-0 flex-1 overflow-y-auto">
+              {history.map((h) => (
+                <li key={h.at} className="group border-b border-zinc-100 px-4 py-3 dark:border-zinc-800/70">
+                  <button
+                    type="button"
+                    onClick={() => { setInput(h.input); setTarget(h.target); }}
+                    title="Load this request into the editor"
+                    className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+                  >
+                    <span className="line-clamp-2 text-sm text-zinc-800 dark:text-zinc-200">{h.input}</span>
+                  </button>
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">{h.target} · {new Date(h.at).toLocaleDateString()}</span>
+                    <Button variant="ghost" size="sm" onClick={() => copy(h.prompt, String(h.at))} aria-label={`Copy prompt for: ${h.input}`}>
+                      {copied === String(h.at) ? "Copied" : "Copy"}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
-        </section>
-      )}
+        </aside>
 
-      {history.length > 0 && (
-        <section className="card">
-          <h2>Recent prompts</h2>
-          <ul className="history">
-            {history.map((h) => (
-              <li key={h.at}>
-                <span>{h.input}</span>
-                <span className="muted small"> · {h.target}</span>
-                <button className="link small" onClick={() => copy(h.prompt)}>copy prompt</button>
-              </li>
-            ))}
-          </ul>
-          <button className="link small" onClick={() => { setHistory([]); localStorage.removeItem("pi.history"); }}>Clear</button>
-        </section>
-      )}
+        {/* Workspace: input pane | output pane */}
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-10 py-10">
+          {/* Input */}
+          <section aria-labelledby="input-heading" className="flex flex-col gap-6">
+              <div>
+                <h1 id="input-heading" className="text-2xl font-bold tracking-tight">Turn rough text into a great prompt</h1>
+                <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">Type what you want in plain words, then copy the improved prompt below.</p>
+              </div>
+
+              {config?.setupError && <Alert>{config.setupError}</Alert>}
+              {configError && (
+                <Alert>Cannot reach the server: {configError}. Start it with <code className="font-mono">npm run dev</code>.</Alert>
+              )}
+
+              <Card>
+              <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); start(); }}>
+                <Field
+                  label="What do you want the AI to do?"
+                  htmlFor="input"
+                  hint={<>Press <kbd className="rounded border border-zinc-300 px-1 font-mono text-[11px] dark:border-zinc-700">⌘/Ctrl + Enter</kbd> to improve.</>}
+                >
+                  <TextArea
+                    id="input"
+                    autoFocus
+                    rows={6}
+                    value={input}
+                    disabled={busy}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(); } }}
+                    placeholder="e.g. summarize this paper and tell me if it works for my project"
+                  />
+                </Field>
+
+                {!input && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[13px] text-zinc-500 dark:text-zinc-400">Try an example</span>
+                    <div className="flex flex-wrap gap-2">
+                      {EXAMPLES.map((ex) => (
+                        <button
+                          key={ex}
+                          type="button"
+                          onClick={() => setInput(ex)}
+                          className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-left text-[13px] text-zinc-700 transition-colors hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:border-accent-400/50 dark:hover:bg-accent-500/10 dark:hover:text-accent-300"
+                        >
+                          {ex}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-[1fr_auto] items-end gap-4">
+                  <Field label="I will use it in" htmlFor="target">
+                    <Select id="target" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)}>
+                      {(config?.targets ?? [{ id: "claude", label: "Claude" }]).map((t) => (
+                        <option key={t.id} value={t.id}>{t.label}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button type="submit" variant="primary" loading={busy} disabled={!input.trim()} className="h-[46px] px-6">
+                    {stage === "analyzing" ? "Reading..." : stage === "composing" ? "Writing prompt..." : "Improve prompt"}
+                  </Button>
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-700 select-none dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={askFirst}
+                    onChange={(e) => setAskFirst(e.target.checked)}
+                    className="size-4 rounded accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+                  />
+                  Ask me questions if my text is unclear
+                </label>
+
+                {error && stage !== "questions" && <Alert>{error}</Alert>}
+              </form>
+              </Card>
+          </section>
+
+          {/* Result: questions, progress or the finished prompt */}
+          <section aria-label="Result" ref={resultRef} className="flex scroll-mt-6 flex-col">
+
+              {stage === "analyzing" && (
+                <Card>
+                  <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                    <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
+                    Reading your request...
+                  </div>
+                </Card>
+              )}
+
+              {stage === "questions" && analysis && (
+                <Card title="A few quick questions">
+                  <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); compose(analysis, answers); }}>
+                    <p className="-mt-2 text-sm text-zinc-600 dark:text-zinc-400">Leave any blank to use the suggested answer shown in grey.</p>
+                    {analysis.questions.map((q, i) => (
+                      <Field key={q.id} label={q.question} htmlFor={`q-${q.id}`} hint={q.why}>
+                        <TextInput
+                          id={`q-${q.id}`}
+                          autoFocus={i === 0}
+                          value={answers[q.id] ?? ""}
+                          placeholder={q.defaultAnswer}
+                          onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                        />
+                      </Field>
+                    ))}
+                    {error && <Alert>{error}</Alert>}
+                    <div className="flex justify-end gap-3">
+                      <Button onClick={() => compose(analysis, {})}>Skip</Button>
+                      <Button type="submit" variant="primary">Write the prompt</Button>
+                    </div>
+                  </form>
+                </Card>
+              )}
+
+              {stage === "composing" && (
+                <Card>
+                  <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                    <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
+                    Writing and reviewing your prompt. This can take 10 to 30 seconds.
+                  </div>
+                </Card>
+              )}
+
+              {result && stage === "done" && (
+                <Card
+                  title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel}</span></>}
+                  actions={
+                    <div className="flex items-center gap-3" aria-label="Prompt quality score">
+                      <ScoreBadge label="before" score={result.before.score} />
+                      <span aria-hidden="true" className="text-zinc-400">→</span>
+                      <ScoreBadge label="after" score={result.after.score} />
+                    </div>
+                  }
+                >
+                  <div className="mb-4 flex gap-3">
+                    <Button variant="primary" onClick={() => copy(result.prompt, "result")}>
+                      {copied === "result" ? "Copied" : "Copy prompt"}
+                    </Button>
+                    <Button onClick={() => { setStage("idle"); setResult(null); setInput(""); }}>New prompt</Button>
+                  </div>
+                  <span className="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : ""}</span>
+                  <pre className="max-h-[32rem] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
+                    {result.prompt}
+                  </pre>
+                  {result.notes.length > 0 && (
+                    <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                      <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">
+                        What was improved ({result.notes.length})
+                      </summary>
+                      <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-zinc-600 dark:text-zinc-400">
+                        {result.notes.map((n, i) => <li key={i}>{n}</li>)}
+                      </ul>
+                    </details>
+                  )}
+                </Card>
+              )}
+          </section>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

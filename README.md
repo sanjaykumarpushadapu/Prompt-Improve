@@ -16,6 +16,7 @@ npm run dev              # API on :8787 + React app on http://localhost:5173
 ```
 
 Type your rough text, pick where you will use the prompt, answer any quick questions, and copy the result.
+Use the sun/moon button in the header to switch between light and dark themes (it follows your system setting until you choose).
 
 Production-style: `npm run build && npm start` serves the built React app and the API on http://127.0.0.1:8787.
 
@@ -23,12 +24,24 @@ Production-style: `npm run build && npm start` serves the built React app and th
 
 | Variable | Meaning |
 | --- | --- |
-| `PROMPT_PROVIDER` | Engine that writes prompts: `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set |
+| `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set |
+| `CLAUDE_CODE_PATH` | Path to the `claude` command, only if it is not on your PATH |
 | `PROMPT_MODEL` | Optional model id override |
 | `ANTHROPIC_API_KEY` | Claude API key |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | OpenAI or any OpenAI-compatible server (LM Studio, vLLM...) |
 | `OLLAMA_HOST` | Local Ollama, default `http://localhost:11434` |
 | `PORT`, `HOST` | API server address |
+
+### Use your Claude Pro/Max plan (no API key)
+
+Set `PROMPT_PROVIDER=claude-code`. The server then runs the Claude Code CLI (`claude -p`) on your machine,
+which uses the Claude plan you are signed in with. Usage counts against your plan's normal limits.
+
+1. Install Claude Code: `npm install -g @anthropic-ai/claude-code` (or see https://claude.com/claude-code)
+2. Run `claude` once in a terminal and sign in with your Claude account
+3. `npm run dev`
+
+Each prompt makes 2–3 calls, so expect roughly 10–30 seconds per prompt.
 
 The engine model (who writes the prompt) and the target tool (where you paste it) are separate choices.
 Copilot and Microsoft 365 Copilot are targets only, since they have no general-purpose API.
@@ -41,7 +54,7 @@ your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─►
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
 - `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/config`); keeps your API keys off the browser and serves the built web app
-- `apps/web` – React + TypeScript (Vite) UI
+- `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`
 - `evals/samples.json` – sample requests for checking prompt quality when rules change
 
 Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` to change how prompts are written.

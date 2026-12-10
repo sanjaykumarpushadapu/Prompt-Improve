@@ -1,0 +1,121 @@
+import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes, InputHTMLAttributes } from "react";
+
+const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+
+const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500";
+const control =
+  "w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-[15px] text-zinc-900 placeholder:text-zinc-400 transition-colors " +
+  "focus:border-accent-500 focus:outline-none focus:ring-3 focus:ring-accent-500/20 " +
+  "disabled:cursor-not-allowed disabled:opacity-60 " +
+  "dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500";
+
+export function Spinner({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={cx("motion-safe:animate-spin", className)} fill="none">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+type Variant = "primary" | "secondary" | "ghost";
+const variants: Record<Variant, string> = {
+  primary: "bg-accent-600 text-white hover:bg-accent-700 active:bg-accent-700 dark:bg-accent-500 dark:hover:bg-accent-400 dark:text-zinc-950",
+  secondary:
+    "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100 active:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
+  ghost: "text-accent-700 hover:bg-accent-50 dark:text-accent-300 dark:hover:bg-accent-500/10",
+};
+
+export function Button({
+  variant = "secondary",
+  size = "md",
+  loading = false,
+  className,
+  children,
+  disabled,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; loading?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={cx(
+        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        size === "md" ? "h-10 px-4 text-sm" : "h-8 px-2.5 text-[13px]",
+        variants[variant],
+        focusRing,
+        className,
+      )}
+    >
+      {loading && <Spinner />}
+      {children}
+    </button>
+  );
+}
+
+export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("rounded-card border border-zinc-200 bg-white p-5 shadow-card sm:p-6 dark:border-zinc-800 dark:bg-zinc-900/60", className)}>
+      {(title || actions) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          {title && <h2 className="text-base font-semibold tracking-tight">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-[13px] text-zinc-500 dark:text-zinc-400">{hint}</p>}
+    </div>
+  );
+}
+
+export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={cx(control, "min-h-32 resize-y leading-relaxed", props.className)} />;
+}
+
+export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={cx(control, props.className)} />;
+}
+
+export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} className={cx(control, "pr-9", props.className)} />;
+}
+
+export function Alert({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="flex gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-0.5 size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v5M12 16.5v.01" />
+      </svg>
+      <div className="min-w-0 break-words">{children}</div>
+    </div>
+  );
+}
+
+export function ScoreBadge({ label, score }: { label: string; score: number }) {
+  const tone =
+    score >= 80
+      ? "text-emerald-700 dark:text-emerald-400"
+      : score >= 50
+        ? "text-amber-700 dark:text-amber-400"
+        : "text-red-700 dark:text-red-400";
+  return (
+    <div className="flex flex-col items-center leading-none">
+      <span className={cx("text-2xl font-bold tabular-nums", tone)}>{score}</span>
+      <span className="mt-1 text-[11px] uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{label}</span>
+    </div>
+  );
+}
