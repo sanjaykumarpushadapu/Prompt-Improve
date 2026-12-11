@@ -69,7 +69,7 @@ which uses the Claude plan you are signed in with. Usage counts against your pla
 2. Run `claude` once in a terminal and sign in with your Claude account
 3. `npm run dev`
 
-Each prompt makes 2 calls (analyze, then compose), so expect roughly 10–20 seconds per prompt.
+Each prompt makes 2–3 calls, so expect roughly 10–30 seconds per prompt.
 
 ### Use your GitHub Copilot plan (no API key)
 
@@ -91,11 +91,11 @@ Each Copilot CLI call has about 5–6 seconds of startup overhead. For faster pr
 ## How it works
 
 ```
-your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose & self-review ─► [Self-check loop] ─► Adapt to target ─► prompt
+your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─► Critique & refine ─► [Self-check loop] ─► Adapt to target ─► prompt
 ```
 
-Compose writes the prompt and reviews it against the rules in the same model call (vague verbs, output format,
-success criteria, invented facts, fit for the target), so each prompt needs only two model calls.
+The critique is a separate model call on purpose. Merging it into compose was about 25% faster, but on the eval
+cases the composed prompts invented more details (faithfulness 3.6 → 2.9 out of 5), so it stays a second pass.
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
 - `apps/server` – small Node API (`/api/agent`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app

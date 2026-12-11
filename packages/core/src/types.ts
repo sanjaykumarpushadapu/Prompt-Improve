@@ -92,6 +92,8 @@ export interface ImproveOptions {
    * Missing or empty answers fall back to each question's default.
    */
   askQuestions?: (questions: ClarifyingQuestion[], analysis: Analysis) => Promise<Record<string, string>>;
+  /** Skip the critique/refine pass (faster, one less model call). */
+  skipCritique?: boolean;
   /** Optional extra context such as page text or a code snippet. */
   context?: string;
   onStep?: (step: PipelineStep, detail?: string) => void;
@@ -100,7 +102,7 @@ export interface ImproveOptions {
   /** Answers to the analysis questions, keyed by question id (used with `analysis`). */
   answers?: Record<string, string>;
   /**
-   * After compose, run a ReAct self-check loop: the model checks the draft with
+   * After compose and critique, run a ReAct self-check loop: the model checks the draft with
    * offline tools (quality score, target fit, placeholders), revises, and re-checks.
    */
   selfCheck?: boolean | SelfCheckSettings;
@@ -125,7 +127,7 @@ export interface SelfCheckSettings {
   maxRevisions?: number;
 }
 
-export type PipelineStep = "analyze" | "clarify" | "compose" | "self-check" | "adapt" | "done";
+export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "self-check" | "adapt" | "done";
 
 export interface ImproveResult {
   input: string;

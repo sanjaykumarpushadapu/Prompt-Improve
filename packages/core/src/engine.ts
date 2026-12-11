@@ -1,6 +1,6 @@
 import { runSelfCheck } from "./agent/react.js";
 import { parseJsonObject } from "./json.js";
-import { analyzeSystem, composeSystem, composeUser } from "./prompts.js";
+import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
 import { scorePrompt } from "./score.js";
 import { TARGETS } from "./targets/profiles.js";
@@ -103,7 +103,6 @@ export class PromptEngine {
     const examples = typeof options.examples === "function" ? options.examples(analysis) : options.examples ?? [];
 
     step("compose");
-    // The compose prompt asks the model to review its own draft before answering, so no separate critique call is needed.
     const composed = parseTagged(
       await this.provider.complete({
         system: composeSystem(analysis, target, options.guidance),
@@ -112,6 +111,22 @@ export class PromptEngine {
     );
     let prompt = composed.prompt;
     const notes = [...composed.notes];
+
+    // A separate review call catches invented facts much better than asking compose to review itself
+    // (eval on qwen3:8b: faithful 3.6 vs 2.9), so keep it even though it costs one more call.
+    if (!options.skipCritique && mode !== "quick") {
+      step("critique");
+      const revised = parseTagged(
+        await this.provider.complete({
+          system: critiqueSystem(target),
+          messages: [{ role: "user", content: critiqueUser(trimmed, prompt) }],
+        }),
+      );
+      if (revised.prompt) {
+        prompt = revised.prompt;
+        notes.push(...revised.notes);
+      }
+    }
 
     let selfCheck: ImproveResult["selfCheck"];
     if (options.selfCheck) {

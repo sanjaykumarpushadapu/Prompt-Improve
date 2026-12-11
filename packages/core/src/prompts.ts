@@ -55,10 +55,6 @@ export function composeSystem(analysis: Analysis, target: TargetProfile, guidanc
 for them to paste into an AI tool. Write the prompt in the person's voice, addressed to the AI tool.
 Do not answer the request yourself.
 
-Stay faithful to the request. Use only facts the person gave in the request, the analysis or the clarifications.
-Do not invent names, numbers, file paths, tools, data, versions, deadlines or extra requirements, and do not widen
-the scope. Where the prompt needs a detail the person did not give, write a {{PLACEHOLDER}} (for example {{YOUR_STACK}}).
-
 Prompt engineering rules:
 ${PRINCIPLES_TEXT}
 
@@ -68,10 +64,6 @@ ${targetText(target)}
 
 ${analysis.needsReasoning ? "This task benefits from step-by-step reasoning: ask the tool to think through the problem before answering." : "Do not add step-by-step reasoning instructions; the task does not need them."}
 ${guidance?.trim() ? `\nExtra rules learned from this person's feedback (follow them unless they conflict with the request):\n${guidance.trim()}\n` : ""}
-Before you answer, review your draft as a strict reviewer would and fix: vague verbs, missing output format,
-missing success criteria, conflicting or repeated instructions, any detail the person never gave (replace it
-with a {{PLACEHOLDER}} or remove it), and anything that does not suit the target tool. Return only the final, reviewed prompt.
-
 Respond in exactly this form:
 <prompt>
 ...the finished prompt...
@@ -108,4 +100,34 @@ ${JSON.stringify({ ...analysis, questions: undefined }, null, 2)}
 </analysis>
 ${qa ? `\n<clarifications>\n${qa}\n</clarifications>\n` : ""}${context ? `\n<extra_context>\n${context}\n</extra_context>\nInclude this material in the prompt where it belongs (or summarize it if it is very long).\n` : ""}
 Write the improved prompt now.`;
+}
+
+export function critiqueSystem(target: TargetProfile): string {
+  return `You are a strict reviewer of prompts. Check the draft prompt against the rules and the target tool,
+then return an improved version. Fix: vague verbs, missing output format, missing success criteria,
+conflicting or repeated instructions, invented facts the person never gave (replace them with {{PLACEHOLDERS}}),
+and anything that does not suit the target tool. Keep everything that is already good. Do not answer the request.
+
+Rules:
+${PRINCIPLES_TEXT}
+
+${targetText(target)}
+
+Respond in exactly this form:
+<prompt>
+...the revised prompt...
+</prompt>
+<notes>
+- one short line per change you made (or "- No changes needed")
+</notes>`;
+}
+
+export function critiqueUser(input: string, draft: string): string {
+  return `<original_request>
+${input}
+</original_request>
+
+<draft_prompt>
+${draft}
+</draft_prompt>`;
 }
