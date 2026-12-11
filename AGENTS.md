@@ -23,7 +23,7 @@ clarifying questions first, each with a default answer.
   - `src/prompts.ts` – system prompts for each model call.
   - `src/rules/principles.ts`, `src/rules/templates.ts` – prompt-engineering rules and per-task templates (plain data).
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
-  - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `openai`, `ollama`; `index.ts` has `createProvider`.
+  - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `github-copilot` (uses the signed-in Copilot CLI), `openai`, `ollama`; `index.ts` has `createProvider`.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
   - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
   - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.

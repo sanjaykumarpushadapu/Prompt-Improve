@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { access } from "node:fs/promises";
 import { test } from "node:test";
-import { AnthropicProvider, OllamaProvider, OpenAIProvider, createProvider } from "../src/providers/index.js";
+import { AnthropicProvider, GitHubCopilotProvider, OllamaProvider, OpenAIProvider, createProvider } from "../src/providers/index.js";
 
 function fakeFetch(reply: unknown, seen: { url?: string; body?: any; headers?: any }) {
   return (async (url: string, init: any) => {
@@ -44,6 +46,7 @@ test("createProvider picks from env", () => {
   assert.equal(createProvider({}, { ANTHROPIC_API_KEY: "a" }).name, "anthropic");
   assert.equal(createProvider({}, { OPENAI_API_KEY: "o" }).name, "openai");
   assert.equal(createProvider({}, {}).name, "ollama");
+  assert.equal(createProvider({}, { PROMPT_PROVIDER: "github-copilot", ANTHROPIC_API_KEY: "a" }).name, "github-copilot");
   assert.throws(() => createProvider({ provider: "anthropic" }, {}), /ANTHROPIC_API_KEY/);
 });
 
@@ -85,4 +88,57 @@ let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end
   }
   await assert.rejects(new ClaudeCodeProvider({ command: join(dir, "missing") }).complete({ system: "", messages: [] }), /not installed/);
   assert.equal(createProvider({ provider: "claude-code" }, {}).name, "claude-code");
+});
+
+test("copilot sends the conversation as text on stdin without enabling tools or passing API credentials", async () => {
+  let cwd: string | undefined;
+  const provider = new GitHubCopilotProvider({
+    command: "test-copilot",
+    model: "test-model",
+    spawnImpl: (command, args, options) => {
+      assert.equal(command, "test-copilot");
+      assert.ok(args.includes("--model=test-model"));
+      assert.ok(args.some((arg) => arg.startsWith("--available-tools=")));
+      assert.ok(args.includes("--disable-builtin-mcps"));
+      assert.ok(!args.some((arg) => arg.startsWith("--allow-")));
+      assert.ok(!Object.hasOwn(options.env ?? {}, "OPENAI_API_KEY"));
+      assert.ok(!Object.hasOwn(options.env ?? {}, "COPILOT_GITHUB_TOKEN"));
+      assert.equal(typeof options.cwd, "string");
+      if (typeof options.cwd === "string") cwd = options.cwd;
+      return spawn(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], options);
+    },
+  });
+  const messages = [
+    { role: "user", content: 'Keep "@example"\nand newline' },
+    { role: "assistant", content: "Previous reply" },
+  ] as const;
+  const out = await provider.complete({ system: "Instructions", messages: [...messages], json: true });
+  assert.doesNotMatch(out, /@example/);
+  const request = JSON.parse(out.slice(out.indexOf("\n") + 1));
+  assert.deepEqual(request.messages, messages);
+  assert.match(request.system, /^Instructions[\s\S]*single JSON object/);
+  assert.ok(cwd);
+  await assert.rejects(access(cwd), { code: "ENOENT" });
+});
+
+test("copilot reports a missing CLI, failure even with stdout, and an empty reply", async () => {
+  const req = { system: "S", messages: [] };
+  await assert.rejects(
+    new GitHubCopilotProvider({ command: "prompt-improver-missing-copilot" }).complete(req),
+    /not installed or not on PATH/,
+  );
+  const run = (script: string) => new GitHubCopilotProvider({
+    spawnImpl: (_command, _args, options) => spawn(process.execPath, ["-e", script], options),
+  });
+  await assert.rejects(run("process.exitCode = 127").complete(req), /COPILOT_CLI_PATH/);
+  await assert.rejects(run("console.log('not a reply'); process.exitCode = 1").complete(req), /failed \(exit 1\)/);
+  await assert.rejects(run("process.stdin.resume()").complete(req), /empty response/);
+});
+
+test("copilot times out when the CLI does not finish", async () => {
+  const provider = new GitHubCopilotProvider({
+    timeoutMs: 50,
+    spawnImpl: (_command, _args, options) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], options),
+  });
+  await assert.rejects(provider.complete({ system: "S", messages: [] }), /took too long/);
 });

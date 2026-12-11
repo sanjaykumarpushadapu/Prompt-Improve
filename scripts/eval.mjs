@@ -1,5 +1,5 @@
 // Score the engine on evals/cases.json with an LLM judge.
-// Usage: npm run eval -- [--limit 5] [--only id1,id2] [--concurrency 2] [--judge anthropic|claude-code|openai|ollama]
+// Usage: npm run eval -- [--limit 5] [--only id1,id2] [--concurrency 2] [--judge anthropic|claude-code|github-copilot|openai|ollama]
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

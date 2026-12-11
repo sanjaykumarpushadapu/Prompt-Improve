@@ -24,8 +24,9 @@ Production-style: `npm run build && npm start` serves the built React app and th
 
 | Variable | Meaning |
 | --- | --- |
-| `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set |
+| `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `github-copilot`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set |
 | `CLAUDE_CODE_PATH` | Path to the `claude` command, only if it is not on your PATH |
+| `COPILOT_CLI_PATH` | Optional path to the native `copilot` executable (`copilot.exe` on Windows) to override PATH lookup |
 | `PROMPT_MODEL` | Optional model id override |
 | `ANTHROPIC_API_KEY` | Claude API key |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | OpenAI or any OpenAI-compatible server (LM Studio, vLLM...) |
@@ -46,8 +47,19 @@ which uses the Claude plan you are signed in with. Usage counts against your pla
 
 Each prompt makes 2–3 calls, so expect roughly 10–30 seconds per prompt.
 
+### Use your GitHub Copilot plan (no API key)
+
+1. Install the latest [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli). On Windows, use `winget install GitHub.Copilot`.
+2. Run `copilot login` and sign in with a GitHub account that has Copilot CLI access. VS Code sign-in does not replace this CLI setup.
+3. Set `PROMPT_PROVIDER=github-copilot` in `.env`, leave `PROMPT_MODEL` empty to use Copilot CLI's default, and start or restart the app with `npm run dev`.
+
+On Windows, if PATH only provides an npm command shim (`copilot.cmd` or `copilot.ps1`) or a VS Code
+launcher that cannot find the CLI, set `COPILOT_CLI_PATH` to the standalone `copilot.exe`.
+Prompt Improver uses the CLI's local sign-in and sends prompts to GitHub Copilot. Calls count against your plan's usage limits.
+The CLI can also keep local session history.
+
 The engine model (who writes the prompt) and the target tool (where you paste it) are separate choices.
-Copilot and Microsoft 365 Copilot are targets only, since they have no general-purpose API.
+You can use GitHub Copilot as either. Microsoft 365 Copilot is a target only.
 
 ## How it works
 
