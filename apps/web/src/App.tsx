@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Analysis, type Config, type ImproveResult, type RephraseResult, type UsageStats } from "./api";
 import { RephraseCard } from "./components/RephraseCard";
 import { ThemeToggle } from "./components/ThemeToggle";
-import { Alert, Button, Card, Field, Spinner, TextArea, TextInput } from "./components/ui";
+import { Alert, Button, Card, Elapsed, Field, Spinner, TextArea, TextInput } from "./components/ui";
 
 type Stage = "idle" | "analyzing" | "questions" | "composing" | "done" | "rephrasing" | "rephrased";
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
@@ -66,7 +66,11 @@ export default function App() {
   const [showQuality, setShowQuality] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
   const [cancelled, setCancelled] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const activeRequestRef = useRef<AbortController | null>(null);
+  // Model time spent on the analyze call of the current run. Kept apart from compose time so the
+  // shown duration excludes the time the person spends answering clarifying questions.
+  const analyzeMsRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -121,9 +125,11 @@ export default function App() {
     setCancelled(false);
     setStage("composing");
     try {
+      const startedAt = performance.now();
       const r = await api.improve({ input, mode, analysis: a, answers: ans, selfCheck }, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
+      setElapsedMs(analyzeMsRef.current + performance.now() - startedAt);
       setResult(r);
       setEdited(r.prompt);
       setRating(null); setNote(""); setNoteSent(false);
@@ -146,11 +152,14 @@ export default function App() {
     const controller = new AbortController();
     activeRequestRef.current = controller;
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
+    analyzeMsRef.current = 0;
     if (!askFirst) return compose();
     setStage("analyzing");
     try {
+      const startedAt = performance.now();
       const { analysis: a } = await api.analyze({ input, mode }, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      analyzeMsRef.current = performance.now() - startedAt;
       setAnalysis(a);
       setAnswers({});
       if (a.questions.length) setStage("questions");
@@ -171,9 +180,11 @@ export default function App() {
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
     setStage("rephrasing");
     try {
+      const startedAt = performance.now();
       const r = await api.rephraseText(input, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
+      setElapsedMs(performance.now() - startedAt);
       setRephraseResult(r);
       setAnnouncement("Rephrased text is ready.");
       setStage("rephrased");
@@ -218,6 +229,8 @@ export default function App() {
   function regenerate() {
     if (!result) return;
     api.feedback({ id: result.id, type: "regenerate" });
+    // A regenerate reuses the earlier analysis, so only the new compose call is timed.
+    analyzeMsRef.current = 0;
     compose(analysis ?? undefined, analysis ? answers : undefined);
   }
 
@@ -513,6 +526,7 @@ export default function App() {
               {rephraseResult && stage === "rephrased" && (
                 <RephraseCard
                   result={rephraseResult}
+                  elapsedMs={elapsedMs}
                   copied={copied}
                   onCopy={copy}
                   onUse={(text) => { setInput(text); setRephraseResult(null); setStage("idle"); focusInput(); }}
@@ -522,7 +536,7 @@ export default function App() {
 
               {result && stage === "done" && (
                 <Card
-                  title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel(result.target)}</span></>}
+                  title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel(result.target)}</span><Elapsed ms={elapsedMs} /></>}
                   actions={
                     <button
                       type="button"

@@ -105,6 +105,24 @@ export function Alert({ children }: { children: ReactNode }) {
   );
 }
 
+/** Formats a duration for people: "8.4 s" under a minute, "1 min 05 s" above. */
+export function formatDuration(ms: number): string {
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, "0")} s`;
+}
+
+/** Small "· 8.4 s" label for a card title showing how long the model took to generate the result. */
+export function Elapsed({ ms }: { ms: number | null }) {
+  if (ms === null) return null;
+  return (
+    <span className="ml-1 text-sm font-normal tabular-nums text-zinc-500 dark:text-zinc-400" title="Time the model took to generate this">
+      · {formatDuration(ms)}
+    </span>
+  );
+}
+
 export function ScoreBadge({ label, score }: { label: string; score: number }) {
   const tone =
     score >= 80

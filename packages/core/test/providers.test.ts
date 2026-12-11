@@ -48,6 +48,35 @@ test("ollama disables extra reasoning for JSON and text completions", async () =
   assert.deepEqual(seen.body.options, { num_predict: 512, temperature: 0.2 });
 });
 
+test("ollama retries once without JSON mode when the model hits the token repeat limit", async () => {
+  const bodies: any[] = [];
+  const replies = [
+    new Response(JSON.stringify({ error: "prediction aborted, token repeat limit reached" }), { status: 500 }),
+    new Response(JSON.stringify({ message: { content: '{"ok":true}' } }), { status: 200 }),
+  ];
+  const fetchImpl = (async (_url: string, init: any) => {
+    bodies.push(JSON.parse(init.body));
+    return replies.shift()!;
+  }) as unknown as typeof fetch;
+  const p = new OllamaProvider({ fetchImpl });
+  assert.equal(await p.complete({ system: "S", messages: [{ role: "user", content: "U" }], json: true, temperature: 0 }), '{"ok":true}');
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0].format, "json");
+  assert.equal(bodies[1].format, undefined);
+  assert.equal(bodies[1].options.temperature, 0.3);
+
+  // Other errors are not retried.
+  let calls = 0;
+  const failing = new OllamaProvider({
+    fetchImpl: (async () => {
+      calls++;
+      return new Response('{"error":"model not found"}', { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  await assert.rejects(failing.complete({ system: "S", messages: [] }), /model not found/);
+  assert.equal(calls, 1);
+});
+
 test("createProvider picks from env", () => {
   assert.equal(createProvider({}, { ANTHROPIC_API_KEY: "a" }).name, "anthropic");
   assert.equal(createProvider({}, { OPENAI_API_KEY: "o" }).name, "openai");

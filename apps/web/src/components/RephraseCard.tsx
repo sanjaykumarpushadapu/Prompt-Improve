@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { RephraseChange, RephraseResult } from "../api";
 import { wordDiff, type DiffPart } from "../diff";
-import { Button, Card } from "./ui";
+import { Button, Card, Elapsed } from "./ui";
 
 const TYPE_STYLE: Record<RephraseChange["type"], string> = {
   spelling: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
@@ -34,8 +34,10 @@ function DiffPane({ label, parts, kind }: { label: string; parts: DiffPart[]; ki
   );
 }
 
-export function RephraseCard({ result, copied, onCopy, onUse, onReset }: {
+export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset }: {
   result: RephraseResult;
+  /** How long the rephrase request took, shown next to the title; null hides it. */
+  elapsedMs: number | null;
   copied: string;
   onCopy: (text: string, key: string) => void;
   onUse: (text: string) => void;
@@ -55,7 +57,7 @@ export function RephraseCard({ result, copied, onCopy, onUse, onReset }: {
 
   return (
     <Card
-      title="Rephrased text"
+      title={<>Rephrased text<Elapsed ms={elapsedMs} /></>}
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <button

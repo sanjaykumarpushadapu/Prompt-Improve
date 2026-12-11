@@ -23,7 +23,20 @@ export class OllamaProvider implements Provider {
       options: { num_predict: req.maxTokens ?? 4096, ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) },
     };
     if (req.json) body.format = "json";
-    const data = await postJson(`${this.opts.baseUrl ?? "http://localhost:11434"}/api/chat`, body, {}, this.opts.fetchImpl);
-    return data.message?.content ?? "";
+    const url = `${this.opts.baseUrl ?? "http://localhost:11434"}/api/chat`;
+    try {
+      const data = await postJson(url, body, {}, this.opts.fetchImpl);
+      return data.message?.content ?? "";
+    } catch (e: any) {
+      if (!/token repeat limit/i.test(String(e?.message))) throw e;
+      // Ollama aborts when the model loops on one token, mostly under strict JSON mode at low temperature.
+      // Retry once without the JSON grammar (callers already extract JSON from free text) and with a little
+      // randomness so the model is unlikely to fall into the same loop.
+      const { format: _format, ...retry } = body;
+      const options = body.options as Record<string, unknown>;
+      retry.options = { ...options, temperature: Math.max(Number(options.temperature ?? 0), 0.3), repeat_penalty: 1.1 };
+      const data = await postJson(url, retry, {}, this.opts.fetchImpl);
+      return data.message?.content ?? "";
+    }
   }
 }
