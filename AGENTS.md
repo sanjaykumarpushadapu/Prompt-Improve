@@ -33,7 +33,7 @@ clarifying questions first, each with a default answer.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
 - `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
-  - `src/App.tsx` – the single page (header, history sidebar, one centered column).
+  - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
   - `src/components/RephraseCard.tsx`, `src/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
   - `src/components/ThemeToggle.tsx`, `src/theme/ThemeProvider.tsx` – dark/light theme (class `dark` on `<html>`, saved in `localStorage` key `pi.theme`).
@@ -56,7 +56,7 @@ clarifying questions first, each with a default answer.
 | Dev | `npm run dev` | Builds core, then API on :8787 + Vite on http://localhost:5173 (proxies `/api`) |
 | Build all | `npm run build` | core → server + web |
 | Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
-| Docker production | `docker compose up --build` | Use host Ollama (`qwen3:8b` default) and serve the production build on http://localhost:8788 |
+| Docker production | `docker compose up --build` | Reads `.env` (default: host Ollama with `qwen3:8b`) and serves the production build on http://localhost:8788 |
 | Tests | `npm test` | Core tests only, no network or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |
@@ -78,6 +78,13 @@ Follow what the existing code does:
 - No new runtime dependencies in core or server. Providers call HTTP APIs with plain `fetch`; don't add SDKs.
 - Web: style with Tailwind utility classes. Reuse the components in `ui.tsx` instead of repeating long class strings.
   Every colour needs a `dark:` variant. Use the `accent-*` tokens for the accent colour, never hard-coded hex values.
+- Typography defaults live in `styles.css` under `:root` as `--app-font-*` variables, inherited by both themes.
+  Override these in `.dark` only if a theme needs different typography. Font-family utilities use `@theme inline`
+  so scoped overrides resolve on the component. A nested font scope must also apply `font-sans` or `font-mono`;
+  changing a variable alone does not replace an inherited computed `font-family`. Set scoped size, weight and style
+  with `text-[length:var(--app-font-size)]`, `font-[number:var(--app-font-weight)]` and `[font-style:var(--app-font-style)]`
+  when needed. Existing `text-*`, `font-medium`, `font-semibold`, `font-bold` and `italic` utilities remain explicit overrides.
+  Inter is optional (not bundled); preserve the system fallback stacks and do not add a remote font dependency.
 - Keep prompt-engineering behaviour in data files (`rules/`, `targets/`) rather than in engine code.
 - New providers implement `Provider` from `src/types.ts`, are registered in `providers/index.ts`, and get a test with a fake `fetch` or a fake executable (see `test/providers.test.ts`).
 - Engine tests use `ScriptedProvider`; never call a real model in tests.
@@ -88,7 +95,7 @@ Follow what the existing code does:
 Always:
 - Run `npm test` and `npm run typecheck` before saying you're done.
 - Keep `.env.example` and the README's `.env` table in sync when you add or rename a setting.
-- Keep existing features working: clarifying questions, target selector, copy, history (`localStorage` key `pi.history`), theme toggle.
+- Keep existing features working: clarifying questions, target formatting derived from server-side `PROMPT_PROVIDER`, copy, history (`localStorage` key `pi.history`), theme toggle.
 
 Ask first:
 - Adding a dependency, a linter or formatter, CI, or a new app or package.

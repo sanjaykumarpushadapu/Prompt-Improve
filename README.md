@@ -15,7 +15,8 @@ npm install
 npm run dev              # API on :8787 + React app on http://localhost:5173
 ```
 
-Type your rough text, pick where you will use the prompt, answer any quick questions, and copy the result.
+`PROMPT_PROVIDER` in `.env` also decides how the prompt is formatted (for example `ollama` gives a local-model prompt). Restart the app after changing it.
+Type your rough text, answer any quick questions, and copy the result.
 Use the sun/moon button in the header to switch between light and dark themes (it follows your system setting until you choose).
 
 Production-style: `npm run build && npm start` serves the built React app and the API on http://127.0.0.1:8787.
@@ -25,27 +26,30 @@ Production-style: `npm run build && npm start` serves the built React app and th
 Docker runs the production build (Docker Desktop with Compose v2):
 
 ```bash
-docker compose up --build   # production app on http://localhost:8788
+docker compose up --build -d  # production app on http://localhost:8788
 ```
 
-Docker uses Ollama on your machine through `host.docker.internal:11434`.
-The default model is `qwen3:8b`; set `OLLAMA_MODEL` in `.env` to use another model already installed locally.
+Docker reads the same `.env` as `npm run dev` (provider, model, keys). Without a `.env` it uses Ollama with `qwen3:8b`.
+For Ollama it always connects to the Ollama on your machine through `host.docker.internal:11434`; set `PROMPT_MODEL` to use another model already installed there.
 
 In containers, use `anthropic`, `openai` or `ollama` as `PROMPT_PROVIDER`. The `claude-code` and `github-copilot` engines need their signed-in CLIs, which are not installed in the image.
-For Ollama running on your machine, set `OLLAMA_HOST=http://host.docker.internal:11434`.
 
 ## LLM configuration (.env)
 
+Most setups need only the first two or three settings; the rest are optional and listed commented out in `.env.example`.
+
 | Variable | Meaning |
 | --- | --- |
-| `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `github-copilot`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set |
-| `CLAUDE_CODE_PATH` | Path to the `claude` command, only if it is not on your PATH |
-| `COPILOT_CLI_PATH` | Optional path to the native `copilot` executable (`copilot.exe` on Windows) to override PATH lookup |
-| `PROMPT_MODEL` | Optional model id override |
+| `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `github-copilot`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set (anthropic, then openai, then ollama). Also sets the prompt format: `ollama` → local model, `anthropic` → Claude, `openai` → ChatGPT, `claude-code` → Claude Code, `github-copilot` → GitHub Copilot |
+| `PROMPT_MODEL` | Model id. Empty = default: `qwen3:8b` (ollama), `claude-sonnet-5-5` (anthropic), `gpt-5` (openai), the CLI's default (claude-code, github-copilot) |
 | `ANTHROPIC_API_KEY` | Claude API key |
-| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | OpenAI or any OpenAI-compatible server (LM Studio, vLLM...) |
-| `OLLAMA_HOST` | Local Ollama, default `http://localhost:11434` |
-| `PORT`, `HOST` | API server address |
+| `OPENAI_API_KEY` | OpenAI API key |
+| `OLLAMA_HOST` | Ollama address, default `http://localhost:11434` (Docker always uses `http://host.docker.internal:11434`) |
+| `OPENAI_BASE_URL` | Any OpenAI-compatible server (LM Studio, vLLM...), default `https://api.openai.com/v1` |
+| `CLAUDE_CODE_PATH` | Path to the `claude` command, only if it is not on your PATH |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Optional long-lived claude-code login from `claude setup-token` |
+| `COPILOT_CLI_PATH` | Optional path to the native `copilot` executable (`copilot.exe` on Windows) to override PATH lookup |
+| `PORT`, `HOST` | API server address, default `127.0.0.1:8787` (Docker always uses `0.0.0.0:8787`, opened at http://localhost:8788) |
 | `EVENTS_FILE` | Where the feedback log is written (default `data/events.jsonl`) |
 | `INSTRUCTIONS_FILE` | Learned instruction versions (default `data/instructions.json`) |
 | `RUBRIC_SCORING` | `on` (default) grades every prompt in the background with one extra model call; `off` disables it |
@@ -83,14 +87,14 @@ your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─►
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
 - `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
-- `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`
+- `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`; recent prompts and usage stats are in a keyboard-accessible disclosure aligned to the right edge of the app
 - `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
 
 ### Self-check loop (optional, ReAct)
 
 Tick **Self-check and fix (slower)** to run a ReAct loop after the prompt is written. The model thinks, calls a check tool, reads the result, revises the prompt, and checks again (at most 6 steps and 3 revisions). The tools run offline, in `packages/core/src/agent/tools.ts`, and nothing leaves your machine:
 - `check_quality`: the 8 quality checks (role, context, task, constraints, output format, success criteria, uncertainty, detail) with tips for each failing one
-- `check_target`: length limit, expected structure (XML, Markdown or plain) and the style rules of the tool you picked
+- `check_target`: length limit, expected structure (XML, Markdown or plain) and the style rules of the configured target tool
 - `check_placeholders`: the `{{PLACEHOLDERS}}` you must fill in, plus malformed ones
 
 If the revisions score lower than the first draft, the first draft is kept. The result card shows **How it checked itself**. Self-check adds 2–7 model calls.
@@ -116,7 +120,7 @@ Each rephrase is one model call (`POST /api/proofread` with `{ "text": "...", "r
 
 ## Feedback and measuring quality
 
-- Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. The sidebar shows your usage stats.
+- Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. Recent prompts and usage stats are available at the right edge of the app.
 - `npm run eval` runs the 37 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. Add `--self-check` to run the cases with the self-check loop, then compare the average with a run without it. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
 
 ## Self-improvement loop

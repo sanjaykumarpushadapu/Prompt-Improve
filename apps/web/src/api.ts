@@ -54,7 +54,7 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 export const api = {
   config: () => call<Config>("/api/config"),
   analyze: (b: { input: string; mode: Mode; context?: string }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
-  improve: (b: { input: string; mode: Mode; target: string; context?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }, signal?: AbortSignal) =>
+  improve: (b: { input: string; mode: Mode; context?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }, signal?: AbortSignal) =>
     call<ImproveResult>("/api/improve", b, signal),
   rephraseText: (text: string, signal?: AbortSignal) =>
     call<RephraseResult>("/api/proofread", { text, rephrase: true }, signal),

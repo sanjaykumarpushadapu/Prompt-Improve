@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Analysis, type Config, type ImproveResult, type RephraseResult, type UsageStats } from "./api";
 import { RephraseCard } from "./components/RephraseCard";
 import { ThemeToggle } from "./components/ThemeToggle";
-import { Alert, Button, Card, Field, Select, Spinner, TextArea, TextInput } from "./components/ui";
+import { Alert, Button, Card, Field, Spinner, TextArea, TextInput } from "./components/ui";
 
 type Stage = "idle" | "analyzing" | "questions" | "composing" | "done" | "rephrasing" | "rephrased";
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
@@ -48,7 +48,6 @@ export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
   const [input, setInput] = useState("");
-  const [target, setTarget] = useState(() => localStorage.getItem("pi.target") ?? "claude");
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
   const [selfCheck, setSelfCheck] = useState(localStorage.getItem("pi.selfcheck") === "yes");
   const [rephraseResult, setRephraseResult] = useState<RephraseResult | null>(null);
@@ -94,10 +93,6 @@ export default function App() {
   useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
   useEffect(() => { localStorage.setItem("pi.selfcheck", selfCheck ? "yes" : "no"); }, [selfCheck]);
-  useEffect(() => { localStorage.setItem("pi.target", target); }, [target]);
-  useEffect(() => {
-    if (config?.targets.length && !config.targets.some((t) => t.id === target)) setTarget(config.targets[0].id);
-  }, [config, target]);
 
   const busy = stage === "analyzing" || stage === "composing" || stage === "rephrasing";
   const resultRef = useRef<HTMLElement>(null);
@@ -114,6 +109,9 @@ export default function App() {
       });
     }
   }, [stage]);
+  useEffect(() => {
+    if (cancelled && stage === "idle") document.getElementById("input")?.focus();
+  }, [cancelled, stage]);
   const mode = askFirst ? "guided" : "quick";
 
   async function compose(a?: Analysis, ans?: Record<string, string>) {
@@ -123,7 +121,7 @@ export default function App() {
     setCancelled(false);
     setStage("composing");
     try {
-      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, selfCheck }, controller.signal);
+      const r = await api.improve({ input, mode, analysis: a, answers: ans, selfCheck }, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
       setResult(r);
@@ -131,7 +129,7 @@ export default function App() {
       setRating(null); setNote(""); setNoteSent(false);
       setAnnouncement("Improved prompt is ready.");
       setStage("done");
-      const next = [{ at: Date.now(), input, target, prompt: r.prompt }, ...history].slice(0, 30);
+      const next = [{ at: Date.now(), input, target: r.target, prompt: r.prompt }, ...history].slice(0, 30);
       setHistory(next);
       localStorage.setItem("pi.history", JSON.stringify(next));
     } catch (e: any) {
@@ -231,11 +229,13 @@ export default function App() {
       setTimeout(() => setCopied(""), 1500);
     } catch {
       setError("Could not copy automatically. Select the prompt text and copy it manually.");
+      setAnnouncement("Could not copy automatically. Select the text and copy it manually.");
     }
   }
 
-  const targetName = (id: string) => config?.targets.find((t) => t.id === id)?.label.replace(/ \(.*\)$/, "") ?? id;
-  const targetLabel = config?.targets.find((t) => t.id === target)?.label ?? target;
+  const targetLabel = (id: string) => config?.targets.find((t) => t.id === id)?.label ?? id;
+  const targetName = (id: string) => targetLabel(id).replace(/ \(.*\)$/, "");
+  const focusInput = () => document.getElementById("input")?.focus();
 
   function loadHistoryItem(item: HistoryItem) {
     if (input.trim() && input !== item.input && !window.confirm("Replace your current text with this recent prompt?")) return;
@@ -246,12 +246,16 @@ export default function App() {
     setResult(null);
     setRephraseResult(null);
     setError("");
+    setAnnouncement("Recent prompt loaded.");
+    focusInput();
   }
 
   const clearHistory = () => {
     if (!history.length || !window.confirm("Clear all recent prompts?")) return;
     setHistory([]);
     localStorage.removeItem("pi.history");
+    setAnnouncement("Recent prompts cleared.");
+    focusInput();
   };
 
   return (
@@ -296,9 +300,9 @@ export default function App() {
       </header>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+        <div className="flex w-full flex-row-reverse flex-wrap items-start gap-6 px-4 py-8">
           {history.length > 0 && (
-            <details className="rounded-card border border-zinc-200 bg-white p-4 shadow-card dark:border-zinc-800 dark:bg-zinc-900/60">
+            <details className="w-72 max-w-full rounded-card border border-zinc-200 bg-white p-4 shadow-card dark:border-zinc-800 dark:bg-zinc-900/60">
               <summary className="cursor-pointer font-semibold text-zinc-800 dark:text-zinc-200">
                 Recent prompts ({history.length})
               </summary>
@@ -306,7 +310,7 @@ export default function App() {
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">Load a previous request or copy its prompt.</span>
                 <Button variant="ghost" size="sm" onClick={clearHistory}>Clear history</Button>
               </div>
-              <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
+              <ul className="mt-3 grid gap-2">
                 {history.map((h) => (
                   <li key={h.at} className="min-w-0 rounded-lg border border-zinc-500 p-3 dark:border-zinc-500">
                     <button
@@ -335,8 +339,9 @@ export default function App() {
               )}
             </details>
           )}
-          {/* Input */}
-          <section aria-labelledby="input-heading" className="flex flex-col gap-6">
+          <div className="mx-auto flex min-w-0 max-w-3xl flex-[1_1_36rem] flex-col gap-6">
+            {/* Input */}
+            <section aria-labelledby="input-heading" className="flex flex-col gap-6">
               <div>
                 <h1 id="input-heading" className="text-2xl font-bold tracking-tight">Improve a prompt or rephrase your text</h1>
                 <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">Turn your text into a prompt or fix spelling and grammar before rephrasing for clarity.</p>
@@ -372,14 +377,6 @@ export default function App() {
                     onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(); } }}
                     placeholder="e.g. summarize this paper and tell me if it works for my project"
                   />
-                </Field>
-
-                <Field label="Target tool" htmlFor="target">
-                  <Select id="target" value={target} onChange={(e) => setTarget(e.target.value)}>
-                    {(config?.targets ?? [{ id: "claude", label: "Claude" }]).map((t) => (
-                      <option key={t.id} value={t.id}>{t.label}</option>
-                    ))}
-                  </Select>
                 </Field>
 
                 <div className="flex flex-wrap items-end gap-4">
@@ -444,10 +441,10 @@ export default function App() {
                 {error && stage !== "questions" && <Alert>{error}</Alert>}
               </form>
               </Card>
-          </section>
+            </section>
 
-          {/* Result: questions, progress or the finished prompt */}
-          <section aria-label="Result" ref={resultRef} tabIndex={-1} className="flex scroll-mt-6 flex-col focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-500">
+            {/* Result: questions, progress or the finished prompt */}
+            <section aria-label="Result" ref={resultRef} tabIndex={-1} className="flex scroll-mt-6 flex-col focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-500">
 
               {cancelled && stage === "idle" && (
                 <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -518,14 +515,14 @@ export default function App() {
                   result={rephraseResult}
                   copied={copied}
                   onCopy={copy}
-                  onUse={(text) => { setInput(text); setRephraseResult(null); setStage("idle"); }}
-                  onReset={() => { setStage("idle"); setRephraseResult(null); setInput(""); }}
+                  onUse={(text) => { setInput(text); setRephraseResult(null); setStage("idle"); focusInput(); }}
+                  onReset={() => { setStage("idle"); setRephraseResult(null); setInput(""); focusInput(); }}
                 />
               )}
 
               {result && stage === "done" && (
                 <Card
-                  title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel}</span></>}
+                  title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel(result.target)}</span></>}
                   actions={
                     <button
                       type="button"
@@ -544,19 +541,18 @@ export default function App() {
                   }
                 >
                   <div id="quality-panel" hidden={!showQuality} className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-950">
-                      <p className="text-zinc-700 dark:text-zinc-300">
-                        A quick automatic check (0–100) of 8 things good prompts have. Your text scored <b>{result.before.score}</b>; the new prompt scores <b>{result.after.score}</b>. A high score means well structured, not guaranteed perfect.
-                      </p>
-                      <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-1">
-                        {result.after.checks.map((c) => (
-                          <li key={c.id} className={c.passed ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-500 dark:text-zinc-400"}>
-                            <span aria-hidden="true" className={c.passed ? "text-emerald-700 dark:text-emerald-400" : ""}>{c.passed ? "✓" : "○"}</span>{" "}
-                            {c.label}<span className="sr-only">{c.passed ? " (passed)" : " (missing)"}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                    <p className="text-zinc-700 dark:text-zinc-300">
+                      A quick automatic check (0–100) of 8 things good prompts have. Your text scored <b>{result.before.score}</b>; the new prompt scores <b>{result.after.score}</b>. A high score means well structured, not guaranteed perfect.
+                    </p>
+                    <ul className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-1">
+                      {result.after.checks.map((c) => (
+                        <li key={c.id} className={c.passed ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-500 dark:text-zinc-400"}>
+                          <span aria-hidden="true" className={c.passed ? "text-emerald-700 dark:text-emerald-400" : ""}>{c.passed ? "✓" : "○"}</span>{" "}
+                          {c.label}<span className="sr-only">{c.passed ? " (passed)" : " (missing)"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                   <TextArea
                     id="result-prompt"
                     aria-label="Improved prompt (you can edit it before copying)"
@@ -570,7 +566,7 @@ export default function App() {
                       {copied === "result" ? "Copied" : "Copy prompt"}
                     </Button>
                     <Button variant="ghost" onClick={regenerate}>Regenerate</Button>
-                    <Button variant="ghost" onClick={() => { setStage("idle"); setResult(null); setInput(""); }}>New prompt</Button>
+                    <Button variant="ghost" onClick={() => { setStage("idle"); setResult(null); setInput(""); focusInput(); }}>New prompt</Button>
                     <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this prompt">
                       <span className="mr-1 text-sm text-zinc-600 dark:text-zinc-400">Was this useful?</span>
                       <RateButton up active={rating === 1} onClick={() => rate(1)} />
@@ -619,9 +615,10 @@ export default function App() {
                   )}
                 </Card>
               )}
-          </section>
+            </section>
           </div>
-        </main>
+        </div>
+      </main>
     </div>
   );
 }

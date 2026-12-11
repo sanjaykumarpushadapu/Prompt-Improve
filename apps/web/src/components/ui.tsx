@@ -20,10 +20,10 @@ export function Spinner({ className = "size-4" }: { className?: string }) {
 
 type Variant = "primary" | "secondary" | "ghost";
 const variants: Record<Variant, string> = {
-  primary: "bg-accent-600 text-white hover:bg-accent-700 active:bg-accent-700 dark:bg-accent-500 dark:hover:bg-accent-400 dark:text-zinc-950",
+  primary: "bg-accent-600 text-white enabled:hover:bg-accent-700 enabled:active:bg-accent-700 dark:bg-accent-500 dark:text-zinc-950 dark:enabled:hover:bg-accent-400 dark:enabled:active:bg-accent-300",
   secondary:
-    "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100 active:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
-  ghost: "text-accent-700 hover:bg-accent-50 dark:text-accent-300 dark:hover:bg-accent-500/10",
+    "border border-zinc-300 bg-white text-zinc-800 enabled:hover:bg-zinc-100 enabled:active:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:enabled:hover:bg-zinc-800 dark:enabled:active:bg-zinc-700",
+  ghost: "text-accent-700 enabled:hover:bg-accent-50 enabled:active:bg-accent-100 dark:text-accent-300 dark:enabled:hover:bg-accent-500/10 dark:enabled:active:bg-accent-500/20",
 };
 
 export function Button({

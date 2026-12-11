@@ -15,7 +15,6 @@ import {
   scoreWithRubric,
   selectExamples,
   editRatio,
-  isTargetId,
   loadEnv,
   rephraseText,
   scorePrompt,
@@ -23,6 +22,7 @@ import {
   type FeedbackEvent,
   type Analysis,
   type Mode,
+  type TargetId,
 } from "@prompt-improver/core";
 
 const envFile = loadEnv();
@@ -50,15 +50,20 @@ async function readBody(req: IncomingMessage): Promise<any> {
   return data ? JSON.parse(data) : {};
 }
 
+// The prompt is formatted for the same tool family that PROMPT_PROVIDER uses, so one setting drives both.
+const PROVIDER_TARGETS: Record<string, TargetId> = {
+  ollama: "local",
+  anthropic: "claude",
+  openai: "chatgpt",
+  "claude-code": "claude-code",
+  "github-copilot": "github-copilot",
+};
+
+/** Creates the configured provider and engine, and resolves the target format from the provider. */
 function engineFor() {
   const provider = createProvider();
-  return { provider, engine: new PromptEngine(provider) };
-}
-
-function checkTarget(t: unknown) {
-  const target = typeof t === "string" && t ? t : "generic";
-  if (!isTargetId(target)) throw Object.assign(new Error(`Unknown target "${target}"`), { status: 400 });
-  return target;
+  const target = PROVIDER_TARGETS[provider.name] ?? "generic";
+  return { provider, engine: new PromptEngine(provider), target };
 }
 
 const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
@@ -127,10 +132,9 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && path === "/api/improve") {
       const body = await readBody(req);
-      const { provider, engine } = engineFor();
+      const { provider, engine, target } = engineFor();
       const started = Date.now();
       const mode = (body.mode ?? "guided") as Mode;
-      const target = checkTarget(body.target);
       // Learned state: the active instruction version and few-shot examples from past runs.
       // A broken history or instruction file must never block improving a prompt.
       const version = await instructions.active().catch((e) => { console.error("Could not read instructions:", e.message); return null; });

@@ -3,11 +3,14 @@
 /* Class-based dark mode: <html class="dark"> */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Resolve font aliases where utilities are used, not at the theme root. */
+@theme inline {
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
+}
+
 /* Design tokens: one neutral scale + one accent, defined once */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-
   --color-accent-50: oklch(0.97 0.02 277);
   --color-accent-100: oklch(0.93 0.04 277);
   --color-accent-300: oklch(0.79 0.11 277);
@@ -21,8 +24,24 @@
 }
 
 @layer base {
+  :root {
+    --app-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --app-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --app-font-size: 1rem;
+    --app-font-weight: 400;
+    --app-font-style: normal;
+  }
+
   html {
     @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    font-family: var(--app-font-sans);
+    font-size: var(--app-font-size);
+    font-weight: var(--app-font-weight);
+    font-style: var(--app-font-style);
+  }
+
+  code, kbd, samp, pre {
+    @apply font-mono;
   }
   ::selection {
     @apply bg-accent-100 dark:bg-accent-700/50;

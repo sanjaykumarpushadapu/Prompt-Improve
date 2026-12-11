@@ -6,15 +6,15 @@ services:
       target: prod
     init: true
     restart: unless-stopped
+    # Provider, model and API keys come from .env, the same file `npm run dev` uses.
     env_file:
       - path: ./.env
         required: false
+    # Only container-specific values are fixed here; they override .env inside the container.
     environment:
       HOST: "0.0.0.0"
       PORT: "8787"
-      PROMPT_PROVIDER: "ollama"
       OLLAMA_HOST: "http://host.docker.internal:11434"
-      PROMPT_MODEL: "${OLLAMA_MODEL:-qwen3:8b}"
     ports:
       - "8788:8787"
     extra_hosts:

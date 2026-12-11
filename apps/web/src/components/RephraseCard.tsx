@@ -50,16 +50,21 @@ export function RephraseCard({ result, copied, onCopy, onUse, onReset }: {
     <Card
       title="Rephrased text"
       actions={
-        <span className="text-sm text-zinc-600 dark:text-zinc-400">
-          {spelling_errors.length} spelling · {grammar_issues.length} grammar{rephrased > 0 && ` · ${rephrased} rephrased`}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm text-zinc-600 dark:text-zinc-400">
+            {spelling_errors.length} spelling · {grammar_issues.length} grammar{rephrased > 0 && ` · ${rephrased} rephrased`}
+          </span>
+          <Button variant="primary" onClick={() => onCopy(result.corrected_text, "rephrase-text")}>
+            {copied === "rephrase-text" ? "Copied" : "Copy rephrased text"}
+          </Button>
+        </div>
       }
     >
       {result.original_text === result.corrected_text ? (
         <p className="whitespace-pre-wrap break-words text-sm">{result.corrected_text}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
             <DiffPane label="Original" parts={diff.before} kind="removed" />
             <DiffPane label="Rephrased" parts={diff.after} kind="added" />
           </div>
@@ -86,10 +91,7 @@ export function RephraseCard({ result, copied, onCopy, onUse, onReset }: {
           )}
         </>
       )}
-      <div className="mt-4 flex items-center gap-2">
-        <Button variant="primary" onClick={() => onCopy(result.corrected_text, "rephrase-text")}>
-          {copied === "rephrase-text" ? "Copied" : "Copy rephrased text"}
-        </Button>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button onClick={() => onCopy(json, "rephrase-json")}>{copied === "rephrase-json" ? "Copied" : "Copy JSON"}</Button>
         <Button variant="ghost" onClick={() => onUse(result.corrected_text)} title="Replace the text in the box above with the rephrased text">
           Use rephrased text

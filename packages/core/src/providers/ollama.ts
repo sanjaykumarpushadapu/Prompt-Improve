@@ -7,7 +7,7 @@ export interface OllamaOptions {
   fetchImpl?: typeof fetch;
 }
 
-export const DEFAULT_OLLAMA_MODEL = "llama3.1";
+export const DEFAULT_OLLAMA_MODEL = "qwen3:8b";
 
 export class OllamaProvider implements Provider {
   readonly name = "ollama";
