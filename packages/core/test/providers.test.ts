@@ -93,25 +93,30 @@ test("empty .env values count as unset", () => {
 });
 
 test("claude-code provider runs `claude -p` with JSON output and no API key", async () => {
-  const { mkdtempSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
+  const { spawn } = await import("node:child_process");
   const { ClaudeCodeProvider } = await import("../src/providers/claude-code.js");
   const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
-  const bin = join(dir, "claude");
+  const bin = join(dir, "claude.mjs");
+  // Fake CLI: echoes back what the provider sent so the test can check stdin, args and environment.
   writeFileSync(
     bin,
-    `#!/usr/bin/env node
-let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
+    `let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
   const a = process.argv.slice(2);
   const sys = a[a.indexOf("--system-prompt") + 1];
   console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify({ input, sys, hasKey: Boolean(process.env.ANTHROPIC_API_KEY), tools: a[a.indexOf("--tools") + 1], model: a.includes("--model") ? a[a.indexOf("--model") + 1] : null }) }));
 });`,
   );
-  chmodSync(bin, 0o755);
+  // Run the fake CLI through Node: Windows cannot execute a shebang script directly, so spawning the file would fail there.
+  const spawnWithNode = ((command: string, args: string[], options: any) => {
+    assert.equal(command, bin);
+    return spawn(process.execPath, [command, ...args], options);
+  }) as unknown as typeof spawn;
   process.env.ANTHROPIC_API_KEY = "should-not-leak";
   try {
-    const p = new ClaudeCodeProvider({ command: bin, model: "sonnet" });
+    const p = new ClaudeCodeProvider({ command: bin, model: "sonnet", spawnImpl: spawnWithNode });
     const out = JSON.parse(await p.complete({ system: "SYS", messages: [{ role: "user", content: "hello" }], json: true }));
     assert.equal(out.input, "hello");
     assert.match(out.sys, /^SYS[\s\S]*JSON object/);
