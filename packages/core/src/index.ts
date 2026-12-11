@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./engine.js";
 export * from "./score.js";
+export * from "./rephrase.js";
 export * from "./json.js";
 export * from "./providers/index.js";
 export { TARGETS, TARGET_IDS, isTargetId } from "./targets/profiles.js";

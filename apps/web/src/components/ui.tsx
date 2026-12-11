@@ -4,10 +4,10 @@ const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ")
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500";
 const control =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-[15px] text-zinc-900 placeholder:text-zinc-400 transition-colors " +
+  "w-full rounded-lg border border-zinc-500 bg-white px-3.5 py-2.5 text-[15px] text-zinc-900 placeholder:text-zinc-500 transition-colors " +
   "focus:border-accent-500 focus:outline-none focus:ring-3 focus:ring-accent-500/20 " +
   "disabled:cursor-not-allowed disabled:opacity-60 " +
-  "dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500";
+  "dark:border-zinc-500 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400";
 
 export function Spinner({ className = "size-4" }: { className?: string }) {
   return (
@@ -69,14 +69,14 @@ export function Card({ title, actions, children, className }: { title?: ReactNod
   );
 }
 
-export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, htmlFor, hint, hintId, children }: { label: string; htmlFor: string; hint?: ReactNode; hintId?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
         {label}
       </label>
       {children}
-      {hint && <p className="text-[13px] text-zinc-500 dark:text-zinc-400">{hint}</p>}
+      {hint && <p id={hintId} className="text-[13px] text-zinc-500 dark:text-zinc-400">{hint}</p>}
     </div>
   );
 }

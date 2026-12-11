@@ -48,7 +48,22 @@ export type FeedbackEvent =
   | { type: "copy"; id: string; at: string; edited: boolean; editRatio: number; /** The edited text, only when edited. */ copied?: string }
   | { type: "regenerate"; id: string; at: string };
 
-export type AppEvent = ImproveEvent | FeedbackEvent | ScoreEvent;
+/** Text revision runs keep the existing "proofread" tag in the event log. */
+export interface RephraseEvent {
+  type: "proofread";
+  id: string;
+  at: string;
+  input: string;
+  corrected: string;
+  rephrase: boolean;
+  provider: string;
+  changes: number;
+  spellingErrors: number;
+  grammarIssues: number;
+  ms: number;
+}
+
+export type AppEvent = ImproveEvent | FeedbackEvent | ScoreEvent | RephraseEvent;
 
 export interface UsageStats {
   prompts: number;

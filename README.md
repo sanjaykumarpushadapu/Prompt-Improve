@@ -82,7 +82,7 @@ your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─►
 ```
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
-- `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/config`); keeps your API keys off the browser and serves the built web app
+- `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
 - `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`
 - `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
 
@@ -96,6 +96,23 @@ Tick **Self-check and fix (slower)** to run a ReAct loop after the prompt is wri
 If the revisions score lower than the first draft, the first draft is kept. The result card shows **How it checked itself**. Self-check adds 2–7 model calls.
 
 Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` to change how prompts are written.
+
+### Correct and rephrase text
+
+Click **Rephrase** instead of **Improve prompt** to check the same text for spelling and grammar, fix any issues, and then rephrase it for clarity. The final version uses a professional, developer-documentation tone and preserves the original meaning and technical terminology.
+
+The result shows the original and corrected text side by side (removed words struck through in red, added words in green) and a list of each change with its type. **Copy JSON** copies the result in this shape:
+
+```json
+{
+  "original_text": "...",
+  "corrected_text": "...",
+  "changes": [{ "original": "teh", "corrected": "the", "type": "spelling", "reason": "Typo" }],
+  "metadata": { "spelling_errors": ["teh -> the"], "grammar_issues": [] }
+}
+```
+
+Each rephrase is one model call (`POST /api/proofread` with `{ "text": "...", "rephrase": true }`, up to 20,000 characters) and is logged to `data/events.jsonl`. Rephrase runs do not count in the prompt stats or the self-improvement loop.
 
 ## Feedback and measuring quality
 

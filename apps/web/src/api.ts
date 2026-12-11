@@ -24,6 +24,12 @@ export interface Config {
   targets: { id: string; label: string }[];
 }
 export type Mode = "quick" | "guided" | "expert";
+export interface RephraseChange { original: string; corrected: string; type: "spelling" | "grammar" | "rephrase"; reason?: string }
+export interface RephraseResult {
+  id: string;
+  original_text: string; corrected_text: string; changes: RephraseChange[];
+  metadata: { spelling_errors: string[]; grammar_issues: string[] };
+}
 export interface UsageStats {
   prompts: number; rated: number; thumbsUpRate: number | null; copied: number;
   copyWithoutEditRate: number | null; regenerated: number; avgQuestions: number | null; avgSeconds: number | null;
@@ -50,6 +56,8 @@ export const api = {
   analyze: (b: { input: string; mode: Mode; context?: string }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
   improve: (b: { input: string; mode: Mode; target: string; context?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }, signal?: AbortSignal) =>
     call<ImproveResult>("/api/improve", b, signal),
+  rephraseText: (text: string, signal?: AbortSignal) =>
+    call<RephraseResult>("/api/proofread", { text, rephrase: true }, signal),
   stats: () => call<UsageStats>("/api/stats"),
   /** Fire-and-forget: feedback must never block or break the UI. */
   feedback: (b: Feedback) => { call("/api/feedback", b).catch(() => {}); },

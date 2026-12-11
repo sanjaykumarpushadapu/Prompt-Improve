@@ -17,6 +17,7 @@ import {
   editRatio,
   isTargetId,
   loadEnv,
+  rephraseText,
   scorePrompt,
   summarize,
   type FeedbackEvent,
@@ -168,6 +169,24 @@ const server = createServer(async (req, res) => {
       }
       const { examples: _examples, ...publicResult } = result;
       return send(res, 200, { ...publicResult, id });
+    }
+    if (req.method === "POST" && path === "/api/proofread") {
+      const body = await readBody(req);
+      const provider = createProvider();
+      const started = Date.now();
+      const rephrase = body.rephrase === true;
+      // Keep the text exactly as typed (no trim) so original_text matches the textbox.
+      const result = await rephraseText(provider, String(body.text ?? ""), { rephrase });
+      const id = randomUUID();
+      events
+        .append({
+          type: "proofread", id, at: new Date().toISOString(), input: result.original_text, corrected: result.corrected_text,
+          rephrase, provider: provider.name, changes: result.changes.length,
+          spellingErrors: result.metadata.spelling_errors.length, grammarIssues: result.metadata.grammar_issues.length,
+          ms: Date.now() - started,
+        })
+        .catch((e) => console.error("Could not write event log:", e.message));
+      return send(res, 200, { ...result, id });
     }
     if (req.method === "POST" && path === "/api/feedback") {
       const body = await readBody(req);

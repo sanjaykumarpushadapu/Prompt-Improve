@@ -25,15 +25,17 @@ clarifying questions first, each with a default answer.
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
   - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `github-copilot` (uses the signed-in Copilot CLI), `openai`, `ollama`; `index.ts` has `createProvider`.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
+  - `src/rephrase.ts` – `rephraseText` (spelling/grammar check with optional rephrasing, one model call) returning `original_text`, `corrected_text`, `changes`, `metadata`.
   - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
   - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
   - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.
   - `src/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
-- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Every improve run gets an `id` and is logged; feedback (rating, copy, regenerate) refers to that `id`.
+- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, history sidebar, one centered column).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
+  - `src/components/RephraseCard.tsx`, `src/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
   - `src/components/ThemeToggle.tsx`, `src/theme/ThemeProvider.tsx` – dark/light theme (class `dark` on `<html>`, saved in `localStorage` key `pi.theme`).
   - `src/styles.css` – Tailwind import, `@custom-variant dark`, design tokens in `@theme` (`accent-*` colours, `rounded-card`, `shadow-card`).
   - `src/api.ts` – fetch client; its types mirror core types by hand (no Node imports in the browser bundle).
