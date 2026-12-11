@@ -18,6 +18,7 @@ import {
   loadEnv,
   rephraseText,
   scorePrompt,
+  scoreRephrase,
   summarize,
   type FeedbackEvent,
   type Analysis,
@@ -190,7 +191,7 @@ const server = createServer(async (req, res) => {
           ms: Date.now() - started,
         })
         .catch((e) => console.error("Could not write event log:", e.message));
-      return send(res, 200, { ...result, id });
+      return send(res, 200, { ...result, id, quality: scoreRephrase(result.original_text, result.corrected_text) });
     }
     if (req.method === "POST" && path === "/api/feedback") {
       const body = await readBody(req);

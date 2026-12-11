@@ -33,13 +33,19 @@ test("openai request shape", async () => {
   assert.equal(seen.headers.authorization, "Bearer k");
 });
 
-test("ollama request shape", async () => {
+test("ollama disables extra reasoning for JSON and text completions", async () => {
   const seen: any = {};
   const p = new OllamaProvider({ fetchImpl: fakeFetch({ message: { content: "local" } }, seen) });
   assert.equal(await p.complete({ system: "S", messages: [{ role: "user", content: "U" }], json: true }), "local");
   assert.equal(seen.url, "http://localhost:11434/api/chat");
   assert.equal(seen.body.format, "json");
   assert.equal(seen.body.stream, false);
+  assert.equal(seen.body.think, false);
+
+  assert.equal(await p.complete({ system: "S", messages: [{ role: "user", content: "U" }], maxTokens: 512, temperature: 0.2 }), "local");
+  assert.equal(seen.body.think, false);
+  assert.equal(seen.body.format, undefined);
+  assert.deepEqual(seen.body.options, { num_predict: 512, temperature: 0.2 });
 });
 
 test("createProvider picks from env", () => {

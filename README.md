@@ -32,6 +32,11 @@ docker compose up --build -d  # production app on http://localhost:8788
 Docker reads the same `.env` as `npm run dev` (provider, model, keys). Without a `.env` it uses Ollama with `qwen3:8b`.
 For Ollama it always connects to the Ollama on your machine through `host.docker.internal:11434`; set `PROMPT_MODEL` to use another model already installed there.
 
+Ollama requests disable extra model thinking (`think: false`) to reduce waiting time with models such
+as Qwen3. Clarifying questions, the review pass, and optional self-check still run as before.
+Actual speed depends on your model and hardware; rebuild and restart the app (or rebuild the Docker
+image) after updating to apply this change.
+
 In containers, use `anthropic`, `openai` or `ollama` as `PROMPT_PROVIDER`. The `claude-code` and `github-copilot` engines need their signed-in CLIs, which are not installed in the image.
 
 ## LLM configuration (.env)
@@ -117,6 +122,14 @@ The result shows the original and corrected text side by side (removed words str
 ```
 
 Each rephrase is one model call (`POST /api/proofread` with `{ "text": "...", "rephrase": true }`, up to 20,000 characters) and is logged to `data/events.jsonl`. Rephrase runs do not count in the prompt stats or the self-improvement loop.
+
+The **Rephrase quality** pill shows an offline 0–100 score that needs no extra model call. It is also returned as `quality` in the API response, but it is not included in the copied JSON. It weights three metrics:
+
+| Metric | Weight | How it is measured |
+| --- | --- | --- |
+| Semantic similarity | 40% | Cosine similarity of the word-frequency vectors of the original and the rephrased text. It compares the words used, not meaning through embeddings. |
+| Technical fidelity | 40% | Exact-match ratio of protected terms in the original (code, URLs, paths, identifiers, numbers, versions, CLI flags, acronyms). Terms that were changed or dropped are listed. |
+| Clarity | 20% | Flesch Reading Ease mapped to a 1–5 scale (60 or more = 5), shown before and after. |
 
 ## Feedback and measuring quality
 

@@ -18,6 +18,8 @@ export class OllamaProvider implements Provider {
       model: this.opts.model ?? DEFAULT_OLLAMA_MODEL,
       messages: [{ role: "system", content: req.system }, ...req.messages],
       stream: false,
+      // Qwen3 otherwise generates a separate reasoning trace that the app never uses.
+      think: false,
       options: { num_predict: req.maxTokens ?? 4096, ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) },
     };
     if (req.json) body.format = "json";

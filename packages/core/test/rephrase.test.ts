@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { buildHistory } from "../src/learn/history.js";
 import { summarize, type AppEvent } from "../src/events.js";
 import { normalizeRephraseResult, rephraseText } from "../src/rephrase.js";
+import { clarityRating, fleschReadingEase, scoreRephrase } from "../src/rephraseScore.js";
 import { ScriptedProvider } from "./helpers.js";
 
 const input = "The `useEfect` hook dont run when teh props change.";
@@ -82,4 +83,42 @@ test("rephrase events do not count as prompts in stats or learning history", () 
   }];
   assert.equal(summarize(events).prompts, 0);
   assert.deepEqual(buildHistory(events), []);
+});
+
+test("scoreRephrase gives full fidelity and similarity when the text is unchanged", () => {
+  const text = "Run `npm test` before you push the branch.";
+  const q = scoreRephrase(text, text);
+  assert.equal(q.semanticSimilarity, 100);
+  assert.equal(q.technicalFidelity, 100);
+  assert.deepEqual(q.missingTerms, []);
+  assert.equal(q.clarity.before, q.clarity.after);
+});
+
+test("scoreRephrase reports technical terms the rephrase altered", () => {
+  const original = "Set `MAX_RETRIES` to 3 in config/app.json and call the REST API with getUser().";
+  const rephrased = "Set `maxRetries` to three in the config file and call the REST API with getUser().";
+  const q = scoreRephrase(original, rephrased);
+  assert.ok(q.missingTerms.includes("MAX_RETRIES"));
+  assert.ok(q.missingTerms.includes("3"));
+  assert.ok(q.missingTerms.includes("config/app.json"));
+  assert.ok(!q.missingTerms.includes("REST"));
+  assert.ok(!q.missingTerms.includes("getUser()"));
+  assert.ok(q.technicalFidelity < 100);
+  assert.ok(q.semanticSimilarity < 100);
+});
+
+test("scoreRephrase weights similarity, fidelity and clarity 40/40/20", () => {
+  const q = scoreRephrase("The cat sat.", "A dog ran.");
+  assert.equal(q.semanticSimilarity, 0);
+  assert.equal(q.termsChecked, 0);
+  assert.equal(q.technicalFidelity, 100);
+  assert.equal(q.score, Math.round(40 + (q.clarity.after / 5) * 20));
+});
+
+test("fleschReadingEase rates short plain sentences easier than long technical ones", () => {
+  const easy = fleschReadingEase("The test runs fast. It is easy to read.");
+  const hard = fleschReadingEase("Asynchronous initialization of configuration repositories necessitates comprehensive synchronization considerations.");
+  assert.ok(easy > hard);
+  assert.equal(clarityRating(easy), 5);
+  assert.equal(clarityRating(-20), 1);
 });

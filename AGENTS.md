@@ -26,6 +26,7 @@ clarifying questions first, each with a default answer.
   - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `github-copilot` (uses the signed-in Copilot CLI), `openai`, `ollama`; `index.ts` has `createProvider`.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
   - `src/rephrase.ts` – `rephraseText` (spelling/grammar check with optional rephrasing, one model call) returning `original_text`, `corrected_text`, `changes`, `metadata`.
+  - `src/rephraseScore.ts` – `scoreRephrase`: offline rephrase quality (40% word cosine similarity, 40% exact match of technical terms, 20% Flesch-based clarity on a 1–5 scale), returned as `quality` by `/api/proofread`.
   - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
   - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
   - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.

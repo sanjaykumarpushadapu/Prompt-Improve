@@ -29,6 +29,14 @@ export interface RephraseResult {
   id: string;
   original_text: string; corrected_text: string; changes: RephraseChange[];
   metadata: { spelling_errors: string[]; grammar_issues: string[] };
+  quality: RephraseQuality;
+}
+/** Mirrors RephraseQuality in packages/core/src/rephraseScore.ts. */
+export interface RephraseQuality {
+  score: number; semanticSimilarity: number; technicalFidelity: number;
+  termsChecked: number; missingTerms: string[];
+  clarity: { before: number; after: number };
+  readingEase: { before: number; after: number };
 }
 export interface UsageStats {
   prompts: number; rated: number; thumbsUpRate: number | null; copied: number;
