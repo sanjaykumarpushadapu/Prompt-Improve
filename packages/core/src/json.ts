@@ -1,5 +1,10 @@
-/** Extract and parse the first JSON object from a model response. */
+/**
+ * Extract and parse the first JSON object from a model response.
+ * Tolerates a ```json fence and chatter around the object by taking the span from the first "{" to the last "}".
+ * @throws Error when no object is found, or a SyntaxError when the extracted span is not valid JSON.
+ */
 export function parseJsonObject<T = unknown>(text: string): T {
+  // Prefer the contents of a code fence when the model wrapped its answer in one.
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1] : text;
   const start = candidate.indexOf("{");

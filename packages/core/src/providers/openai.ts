@@ -1,6 +1,7 @@
 import type { CompletionRequest, Provider } from "../types.js";
 import { postJson } from "./http.js";
 
+/** Settings for an OpenAI-compatible Chat Completions endpoint. `fetchImpl` is injected by tests. */
 export interface OpenAIOptions {
   apiKey: string;
   model?: string;
@@ -9,15 +10,23 @@ export interface OpenAIOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** Model used when neither the config nor PROMPT_MODEL names one. */
 export const DEFAULT_OPENAI_MODEL = "gpt-5";
 
+/**
+ * Calls `/chat/completions` over plain `fetch` (no SDK). Ignores `req.effort`.
+ * @throws Error from the constructor when no API key is given.
+ */
 export class OpenAIProvider implements Provider {
   readonly name = "openai";
   constructor(private opts: OpenAIOptions) {
     if (!opts.apiKey) throw new Error("Missing OPENAI_API_KEY");
   }
 
+  /** Send one completion request and return the first choice's text (empty string if missing). */
   async complete(req: CompletionRequest): Promise<string> {
+    // The system prompt goes in as the first message; `max_completion_tokens` is the newer name that
+    // reasoning models require instead of `max_tokens`.
     const body: Record<string, unknown> = {
       model: this.opts.model ?? DEFAULT_OPENAI_MODEL,
       messages: [{ role: "system", content: req.system }, ...req.messages],

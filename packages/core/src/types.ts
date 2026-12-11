@@ -1,5 +1,6 @@
 import type { SelfCheckResult } from "./agent/react.js";
 
+/** Kind of request; selects the per-task template in `rules/templates.ts`. Unknown values become "general". */
 export type TaskType =
   | "coding"
   | "debugging"
@@ -11,6 +12,7 @@ export type TaskType =
   | "data-analysis"
   | "general";
 
+/** AI tool the final prompt is shaped for; each id has a profile in `targets/profiles.ts`. */
 export type TargetId =
   | "claude"
   | "chatgpt"
@@ -21,6 +23,7 @@ export type TargetId =
   | "local"
   | "generic";
 
+/** One conversation turn sent to a provider. The system prompt travels separately in `CompletionRequest`. */
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -28,8 +31,10 @@ export interface ChatMessage {
 
 /** Reasoning effort levels a provider may support (Copilot CLI `--reasoning-effort`). */
 export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/** One of `REASONING_EFFORTS`. */
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
+/** Provider-agnostic request for a single model completion. */
 export interface CompletionRequest {
   system: string;
   messages: ChatMessage[];
@@ -41,12 +46,13 @@ export interface CompletionRequest {
   effort?: ReasoningEffort;
 }
 
-/** A model backend that powers the engine (Claude, OpenAI, Ollama, ...). */
+/** A model backend that powers the engine (Claude, OpenAI, Ollama, ...). `complete` returns the raw reply text. */
 export interface Provider {
   readonly name: string;
   complete(req: CompletionRequest): Promise<string>;
 }
 
+/** A question the engine asks when the request is vague; always carries a default so it can be skipped. */
 export interface ClarifyingQuestion {
   id: string;
   question: string;
@@ -55,6 +61,7 @@ export interface ClarifyingQuestion {
   why?: string;
 }
 
+/** Structured reading of the request produced by the analyze step (see `normalizeAnalysis`). */
 export interface Analysis {
   taskType: TaskType;
   goal: string;
@@ -68,6 +75,7 @@ export interface Analysis {
   needsReasoning: boolean;
 }
 
+/** One heuristic check from the offline scorer, with a tip shown when it fails. */
 export interface QualityCheck {
   id: string;
   label: string;
@@ -75,13 +83,16 @@ export interface QualityCheck {
   tip: string;
 }
 
+/** Offline prompt score (see `scorePrompt`) with the individual checks behind it. */
 export interface QualityReport {
   score: number; // 0..100
   checks: QualityCheck[];
 }
 
+/** quick: no questions, no critique; guided (default): questions + critique; expert: same pipeline as guided. */
 export type Mode = "quick" | "guided" | "expert";
 
+/** Options for `PromptEngine.improve`. All are optional; defaults give the guided flow for the generic target. */
 export interface ImproveOptions {
   target?: TargetId;
   mode?: Mode;
@@ -112,6 +123,7 @@ export interface ImproveOptions {
   examples?: FewShotExample[] | ((analysis: Analysis) => FewShotExample[]);
 }
 
+/** A past request and the prompt made from it, used as a style example for the compose step. */
 export interface FewShotExample {
   id: string;
   input: string;
@@ -120,6 +132,7 @@ export interface FewShotExample {
   taskType: string;
 }
 
+/** Limits for the optional self-check loop; each bounds the number of extra model calls. */
 export interface SelfCheckSettings {
   /** Tool calls plus revisions (default 6). */
   maxSteps?: number;
@@ -127,8 +140,10 @@ export interface SelfCheckSettings {
   maxRevisions?: number;
 }
 
+/** Progress events reported through `ImproveOptions.onStep`, in pipeline order. */
 export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "self-check" | "adapt" | "done";
 
+/** Everything `PromptEngine.improve` produced: the final prompt plus analysis, answers, notes and before/after scores. */
 export interface ImproveResult {
   input: string;
   target: TargetId;

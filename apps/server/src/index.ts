@@ -28,6 +28,7 @@ import {
   type TargetId,
 } from "@prompt-improver/core";
 
+// Load .env before reading any setting below; returns the path of the file used, or undefined.
 const envFile = loadEnv();
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -37,23 +38,32 @@ const events = new EventStore(process.env.EVENTS_FILE || join(envFile ? dirname(
 const instructions = new InstructionStore(process.env.INSTRUCTIONS_FILE || join(dirname(events.file), "instructions.json"));
 // Rubric-score every improved prompt in the background (one extra model call). RUBRIC_SCORING=off disables it.
 const RUBRIC_SCORING = (process.env.RUBRIC_SCORING ?? "on").toLowerCase() !== "off";
+// Built web app, served in production; resolved from this file so the cwd does not matter.
 const WEB_DIST = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../web/dist");
 
+/** Write a JSON response with the given status. */
 function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 }
 
+/**
+ * Read and parse a JSON request body. An empty body becomes `{}`.
+ * @throws When the body exceeds ~2 MB or is not valid JSON; the route handler's catch turns
+ * that into a 500 error response.
+ */
 async function readBody(req: IncomingMessage): Promise<any> {
   let data = "";
   for await (const chunk of req) {
     data += chunk;
+    // Stop reading early so a huge upload cannot exhaust memory.
     if (data.length > 2_000_000) throw new Error("Request too large");
   }
   return data ? JSON.parse(data) : {};
 }
 
 // The prompt is formatted for the same tool family that PROMPT_PROVIDER uses, so one setting drives both.
+// Providers not listed here fall back to the "generic" target.
 const PROVIDER_TARGETS: Record<string, TargetId> = {
   ollama: "local",
   anthropic: "claude",
@@ -62,6 +72,11 @@ const PROVIDER_TARGETS: Record<string, TargetId> = {
   "github-copilot": "github-copilot",
 };
 
+/**
+ * Tool manifest returned by `GET /api/agent`, so external agents can discover the HTTP tools.
+ * Every tool replies with one `toolResponse` envelope: `completed`, `needs_input` (improve with
+ * `clarify: "ask"` only) or `failed`. Keep the schemas in step with the validation in the handlers.
+ */
 const AGENT_MANIFEST = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   protocolVersion: "1.0",
@@ -152,30 +167,45 @@ const AGENT_MANIFEST = {
   ],
 } as const;
 
+/**
+ * Agent tool endpoints share the handlers of the web app routes. The handlers check
+ * `agentRoute` to add stricter validation and wrap replies in the agent envelope.
+ */
 const AGENT_ROUTE_ALIASES: Record<string, string> = {
   "/api/agent/improve": "/api/improve",
   "/api/agent/rephrase": "/api/proofread",
   "/api/agent/score": "/api/score",
 };
 
-/** Creates the configured provider and engine, and resolves the target format from the provider. */
+/**
+ * Creates the configured provider and engine, and resolves the target format from the provider.
+ * Called per request, so a misconfigured provider fails that request instead of server startup.
+ * @throws When the provider is misconfigured (for example a missing API key).
+ */
 function engineFor() {
   const provider = createProvider();
   const target = PROVIDER_TARGETS[provider.name] ?? "generic";
   return { provider, engine: new PromptEngine(provider), target };
 }
 
+/** Content types for the static files Vite emits; anything else is served as a binary download type. */
 const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 
+/**
+ * Serve a file from the built web app. Unknown paths get `index.html` (single-page app
+ * fallback); 404 JSON when the app has not been built; 403 for paths escaping `WEB_DIST`.
+ */
 async function serveStatic(req: IncomingMessage, res: ServerResponse) {
   const urlPath = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
   const file = normalize(join(WEB_DIST, urlPath === "/" ? "index.html" : urlPath));
+  // Path traversal guard: after normalizing, the file must still be inside WEB_DIST.
   if (!file.startsWith(WEB_DIST)) return send(res, 403, { error: "Forbidden" });
   try {
     const data = await readFile(file);
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
     res.end(data);
   } catch {
+    // Missing file: let the client-side app handle the path.
     try {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(await readFile(join(WEB_DIST, "index.html")));
@@ -185,14 +215,22 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+/**
+ * Single request handler with manual routing. Agent tool paths are mapped onto the shared
+ * handlers via `AGENT_ROUTE_ALIASES`; any thrown error ends up in the catch at the bottom.
+ */
 const server = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://x").pathname;
+  // Agent callers get stricter validation and the `{ status, ... }` envelope instead of the web app's shapes.
   const agentRoute = path === "/api/agent" || path.startsWith("/api/agent/");
   const apiPath = AGENT_ROUTE_ALIASES[path] ?? path;
   try {
+    // GET /api/agent: the tool manifest for agent discovery. Never fails.
     if (req.method === "GET" && path === "/api/agent") {
       return send(res, 200, AGENT_MANIFEST);
     }
+    // GET /api/config: provider name, setup error, health, model, which API keys are set (booleans
+    // only, never the keys) and the target list. Always 200; problems are reported in the body.
     if (req.method === "GET" && path === "/api/config") {
       let provider = process.env.PROMPT_PROVIDER || "ollama";
       let setupError: string | null = null;
@@ -200,6 +238,8 @@ const server = createServer(async (req, res) => {
       try {
         const configuredProvider = createProvider();
         provider = configuredProvider.name;
+        // Ollama runs as a separate local service, so probe it (3 s timeout); hosted and CLI
+        // providers count as healthy once they are configured.
         if (provider === "ollama") {
           const baseUrl = process.env.OLLAMA_HOST || "http://localhost:11434";
           try {
@@ -212,6 +252,7 @@ const server = createServer(async (req, res) => {
           healthy = !setupError;
         }
       } catch (e: any) {
+        // createProvider threw (e.g. missing key): show the UI a fix-it message instead of failing.
         setupError = `${e.message}. Add it to your .env file and restart.`;
       }
       return send(res, 200, {
@@ -223,6 +264,8 @@ const server = createServer(async (req, res) => {
         targets: TARGET_IDS.map((id) => ({ id, label: TARGETS[id].label })),
       });
     }
+    // POST /api/score and /api/agent/score: offline heuristic score of `text` (no model call).
+    // Web callers get the raw score; agent callers get 400 `invalid_argument` unless `text` is a string.
     if (req.method === "POST" && apiPath === "/api/score") {
       const body = await readBody(req);
       if (agentRoute && typeof body.text !== "string") {
@@ -231,6 +274,8 @@ const server = createServer(async (req, res) => {
       const result = scorePrompt(String(body.text ?? ""));
       return send(res, 200, agentRoute ? { status: "completed", result } : result);
     }
+    // POST /api/analyze: one model call that classifies the request and drafts clarifying questions
+    // (none in quick mode, up to 3 otherwise). Returns `{ analysis }`; provider or model errors give 500.
     if (req.method === "POST" && apiPath === "/api/analyze") {
       const body = await readBody(req);
       const mode = (body.mode ?? "guided") as Mode;
@@ -238,9 +283,15 @@ const server = createServer(async (req, res) => {
       const analysis = await engine.analyze(String(body.input ?? ""), mode === "quick" ? 0 : 3, body.context || undefined);
       return send(res, 200, { analysis });
     }
+    // POST /api/improve and /api/agent/improve: run the full pipeline and return the improved prompt
+    // with a run `id` (web) or `{ status: "completed", runId, result }` (agent). Agent callers may get
+    // `needs_input` with questions (clarify "ask") or 400 `invalid_argument`; other failures give 500.
+    // Several model calls per request, plus one background rubric call when RUBRIC_SCORING is on.
     if (req.method === "POST" && apiPath === "/api/improve") {
       const body = await readBody(req);
       const started = Date.now();
+      // Agent input validation. The web app is trusted to send well-formed bodies, so these checks
+      // only apply to agent routes.
       const clarification = body.clarify ?? "use_defaults";
       if (agentRoute && !["ask", "use_defaults", "never"].includes(clarification)) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "clarify must be ask, use_defaults, or never." } });
@@ -249,6 +300,7 @@ const server = createServer(async (req, res) => {
       if (agentRoute && !["quick", "guided", "expert"].includes(requestedMode)) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "mode must be quick, guided, or expert." } });
       }
+      // clarify "never" forces quick mode, which asks no questions.
       const mode = (agentRoute && clarification === "never" ? "quick" : requestedMode) as Mode;
       if (agentRoute && body.target !== undefined && (typeof body.target !== "string" || !isTargetId(body.target))) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "target is not a supported target id." } });
@@ -273,9 +325,13 @@ const server = createServer(async (req, res) => {
       }
       const input = String(body.input ?? "");
       const { provider, engine, target: providerTarget } = engineFor();
+      // Only agents may override the target; the web app always uses the provider's target.
       const selectedTarget = agentRoute && typeof body.target === "string" && isTargetId(body.target) ? body.target : providerTarget;
       let analysis = body.analysis as Analysis | undefined;
       const answers = body.answers as Record<string, string> | undefined;
+      // clarify "ask": analyze first (or normalize a caller-supplied analysis) and stop with the
+      // questions unless at least one non-blank answer was sent. The caller then repeats the
+      // request with the analysis and answers.
       if (agentRoute && clarification === "ask") {
         analysis = analysis
           ? normalizeAnalysis(analysis, mode === "quick" ? 0 : 3)
@@ -287,6 +343,7 @@ const server = createServer(async (req, res) => {
       }
       // Learned state: the active instruction version and few-shot examples from past runs.
       // A broken history or instruction file must never block improving a prompt.
+      // Note: the whole event log is read on every request.
       const version = await instructions.active().catch((e) => { console.error("Could not read instructions:", e.message); return null; });
       const history = await events.readAll().then(buildHistory).catch(() => []);
       const result = await engine.improve(input, {
@@ -297,10 +354,12 @@ const server = createServer(async (req, res) => {
         answers,
         selfCheck: body.selfCheck === true,
         guidance: version?.guidance || undefined,
+        // Examples are chosen after analysis, once the task type is known.
         examples: (a) => selectExamples(history, { target: selectedTarget, taskType: a.taskType, input }),
       });
       const id = randomUUID();
       // Logging must never break the main flow.
+      // Not awaited: the response does not wait for the disk write.
       events
         .append({
           type: "improve", id, at: new Date().toISOString(), input: result.input, target: result.target, mode,
@@ -309,6 +368,7 @@ const server = createServer(async (req, res) => {
           ms: Date.now() - started,
           instructionVersion: version?.id ?? "v1",
           ...(result.examples?.length ? { exampleIds: result.examples.map((e) => e.id) } : {}),
+          // A rolled-back self-check kept none of its revisions.
           ...(result.selfCheck
             ? { selfCheckSteps: result.selfCheck.trace.length, selfCheckRevisions: result.selfCheck.rolledBack ? 0 : result.selfCheck.revisions }
             : {}),
@@ -320,11 +380,15 @@ const server = createServer(async (req, res) => {
           .then((s) => events.append({ type: "score", id, at: new Date().toISOString(), scores: s.scores, mean: s.mean, total: s.total, comment: s.comment, judge: provider.name }))
           .catch((e) => console.error("Rubric scoring failed:", e.message));
       }
+      // Few-shot examples contain past prompts, so they are never sent to the client.
       const { examples: _examples, ...publicResult } = result;
       return send(res, 200, agentRoute
         ? { status: "completed", runId: id, result: publicResult }
         : { ...publicResult, id });
     }
+    // POST /api/proofread and /api/agent/rephrase: one model call to fix spelling and grammar (and
+    // rephrase when `rephrase` is true), plus an offline quality score. Returns the result with a run
+    // `id` (web) or the agent envelope; agent callers get 400 `invalid_argument` for bad types.
     if (req.method === "POST" && apiPath === "/api/proofread") {
       const body = await readBody(req);
       if (agentRoute && (typeof body.text !== "string" || (body.rephrase !== undefined && typeof body.rephrase !== "boolean"))) {
@@ -336,6 +400,7 @@ const server = createServer(async (req, res) => {
       // Keep the text exactly as typed (no trim) so original_text matches the textbox.
       const result = await rephraseText(provider, String(body.text ?? ""), { rephrase });
       const id = randomUUID();
+      // Fire-and-forget log entry, as for improve runs.
       events
         .append({
           type: "proofread", id, at: new Date().toISOString(), input: result.original_text, corrected: result.corrected_text,
@@ -349,16 +414,21 @@ const server = createServer(async (req, res) => {
         ? { status: "completed", runId: id, result: response }
         : { ...response, id });
     }
+    // POST /api/feedback: log a rating (1 or -1, optional note), a copy (original vs copied text)
+    // or a regenerate for an improve run `id`. Returns `{ ok: true }`; 400 for a missing id or an
+    // unknown type or rating value. The id is not checked against the log; unknown ids are ignored later.
     if (req.method === "POST" && apiPath === "/api/feedback") {
       const body = await readBody(req);
       const id = String(body.id ?? "");
       if (!id) return send(res, 400, { error: "Missing id" });
       const at = new Date().toISOString();
       let event: FeedbackEvent;
+      // Notes and copied text are truncated so one request cannot bloat the log.
       if (body.type === "rating" && (body.value === 1 || body.value === -1)) {
         event = { type: "rating", id, at, value: body.value, ...(body.note ? { note: String(body.note).slice(0, 2000) } : {}) };
       } else if (body.type === "copy") {
         const original = String(body.original ?? "");
+        // No `copied` text means the original was copied unchanged.
         const copied = String(body.copied ?? original);
         const edited = copied !== original;
         event = {
@@ -371,21 +441,28 @@ const server = createServer(async (req, res) => {
       } else {
         return send(res, 400, { error: "Unknown feedback type" });
       }
+      // Awaited (unlike run logs): the client should know if its feedback was not saved.
       await events.append(event);
       return send(res, 200, { ok: true });
     }
+    // GET /api/stats: usage summary over the whole event log plus the log's file path.
     if (req.method === "GET" && apiPath === "/api/stats") {
       return send(res, 200, { file: events.file, ...summarize(await events.readAll()) });
     }
+    // GET /api/metrics: per-day and per-instruction-version quality metrics. 500 if instructions.json is corrupt.
     if (req.method === "GET" && apiPath === "/api/metrics") {
       return send(res, 200, computeMetrics(await events.readAll(), await instructions.load()));
     }
+    // Any other /api path is a 404, in the agent envelope for agent paths.
     if (apiPath.startsWith("/api/")) return send(res, 404, agentRoute
       ? { status: "failed", error: { code: "not_found", message: "Tool or endpoint not found." } }
       : { error: "Not found" });
+    // Everything else: the built web app for GET, 405 for other methods.
     if (req.method === "GET") return serveStatic(req, res);
     send(res, 405, { error: "Method not allowed" });
   } catch (err: any) {
+    // Body parse errors, provider/model failures and file errors. Uses `err.status` when an error
+    // carries one, otherwise 500.
     const message = err?.message ?? String(err);
     send(res, err?.status ?? 500, agentRoute
       ? { status: "failed", error: { code: "request_failed", message } }
@@ -393,6 +470,8 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// Binds to 127.0.0.1 by default so the API (and the provider credentials behind it) is not exposed
+// on the network; set HOST to change that (Docker uses 0.0.0.0).
 server.listen(PORT, HOST, () => {
   console.log(`Prompt improver API on http://${HOST}:${PORT}${envFile ? ` (config: ${envFile})` : " (no .env found)"}`);
 });

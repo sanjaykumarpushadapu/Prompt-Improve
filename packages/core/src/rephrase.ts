@@ -4,8 +4,10 @@ import type { Provider } from "./types.js";
 /** Longest text accepted in one rephrase call; keeps the model response within its token budget. */
 export const REPHRASE_MAX_CHARS = 20_000;
 
+/** Kind of edit: spelling and grammar in every mode; "rephrase" only when rephrasing was requested. */
 export type RephraseChangeType = "spelling" | "grammar" | "rephrase";
 
+/** One edit the model reports, as an exact original phrase and its replacement. */
 export interface RephraseChange {
   original: string;
   corrected: string;
@@ -21,6 +23,7 @@ export interface RephraseResult {
   metadata: { spelling_errors: string[]; grammar_issues: string[] };
 }
 
+/** Options for `rephraseText`; the default is strict spelling/grammar correction only. */
 export interface RephraseOptions {
   /** Correct spelling and grammar first, then rephrase the full text for clarity. */
   rephrase?: boolean;
@@ -53,6 +56,7 @@ Return only a JSON object with this shape:
 }`;
 }
 
+/** Keep only the non-blank strings of a value that should be a string array; anything else becomes []. */
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
 
 /**
@@ -60,7 +64,9 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
  * original_text always comes from the caller so the model cannot alter it, and no-op changes are dropped.
  */
 export function normalizeRephraseResult(raw: any, original: string, rephrase: boolean): RephraseResult {
+  // A missing or blank corrected_text means "no edits": fall back to the original instead of returning empty text.
   const corrected = typeof raw?.corrected_text === "string" && raw.corrected_text.trim() ? raw.corrected_text : original;
+  // Drop malformed entries and no-op changes; unknown change types are treated as grammar.
   const changes: RephraseChange[] = (Array.isArray(raw?.changes) ? raw.changes : [])
     .filter((c: any) => c && typeof c.original === "string" && typeof c.corrected === "string" && c.original !== c.corrected)
     .map((c: any) => {
@@ -84,10 +90,16 @@ export function normalizeRephraseResult(raw: any, original: string, rephrase: bo
   };
 }
 
-/** Check spelling and grammar, then optionally rephrase, with one model call. */
+/**
+ * Check spelling and grammar, then optionally rephrase, with one model call (JSON mode, temperature 0
+ * for repeatable edits).
+ * @throws Error for empty text, text over `REPHRASE_MAX_CHARS`, or a reply without a JSON object.
+ */
 export async function rephraseText(provider: Provider, text: string, options: RephraseOptions = {}): Promise<RephraseResult> {
+  // Validate before calling the model so bad input costs nothing.
   if (!text.trim()) throw new Error("Input is empty: paste the text to edit.");
   if (text.length > REPHRASE_MAX_CHARS) throw new Error(`Text is too long to edit (max ${REPHRASE_MAX_CHARS.toLocaleString("en-US")} characters).`);
+  // Only an explicit `true` enables rephrasing; anything else keeps strict correction.
   const rephrase = options.rephrase === true;
   const response = await provider.complete({
     system: rephraseSystem(rephrase),

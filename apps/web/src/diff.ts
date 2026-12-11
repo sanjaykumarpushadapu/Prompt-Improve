@@ -1,3 +1,4 @@
+/** One run of text in a diff side; `changed` marks removed (left) or added (right) words. */
 export interface DiffPart { text: string; changed: boolean }
 
 /** Above this many token pairs the LCS table gets too slow for the browser, so the texts are shown without highlights. */
@@ -7,10 +8,13 @@ const MAX_CELLS = 4_000_000;
  * Word-level diff of two texts for side-by-side display.
  * Returns the original split into kept/removed parts and the corrected text split into kept/added parts.
  * Whitespace tokens are kept so each side re-joins to its exact text.
+ * Runs in O(n·m) time and memory (LCS table); very large inputs fall back to an unhighlighted result.
  */
 export function wordDiff(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } {
+  // The capturing group keeps whitespace runs as their own tokens; filter drops empty strings.
   const a = before.split(/(\s+)/).filter(Boolean);
   const b = after.split(/(\s+)/).filter(Boolean);
+  // Size guard: skip highlighting rather than freeze the tab on huge texts.
   if (a.length * b.length > MAX_CELLS) {
     return { before: [{ text: before, changed: false }], after: [{ text: after, changed: false }] };
   }
@@ -31,6 +35,8 @@ export function wordDiff(before: string, after: string): { before: DiffPart[]; a
   };
   let i = 0;
   let j = 0;
+  // Walk the table from the start: equal tokens are kept on both sides; otherwise follow the
+  // branch with the longer remaining LCS, preferring insertions (right) on ties.
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
       push(left, a[i++], false);

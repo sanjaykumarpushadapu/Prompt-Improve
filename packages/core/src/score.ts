@@ -1,5 +1,6 @@
 import type { QualityCheck, QualityReport } from "./types.js";
 
+/** One weighted heuristic check: `test` gets the prompt text and its word count. */
 interface Rule {
   id: string;
   label: string;
@@ -8,8 +9,14 @@ interface Rule {
   test: (text: string, words: number) => boolean;
 }
 
+/** Build a rule test from a regex; the word count is ignored. */
 const has = (re: RegExp) => (t: string) => re.test(t);
 
+/**
+ * The scoring rules. Weights sum to 100, with output format weighted highest (20).
+ * Each test accepts either an explicit section (XML tag or Markdown heading) or typical wording,
+ * so prompts in any target structure can pass.
+ */
 const RULES: Rule[] = [
   {
     id: "role",
@@ -69,9 +76,14 @@ const RULES: Rule[] = [
   },
 ];
 
-/** Fast, offline heuristic score of a prompt. Not a substitute for a model review. */
+/**
+ * Fast, offline heuristic score of a prompt. Not a substitute for a model review.
+ * Pure regex checks, no model calls, so it is cheap enough to run on every request and inside the self-check loop.
+ * @returns A 0–100 score (weighted share of passed checks) and every check with its pass state and tip.
+ */
 export function scorePrompt(text: string): QualityReport {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
+  // Normalise by the weight total so the score stays 0–100 even if weights are retuned.
   const total = RULES.reduce((s, r) => s + r.weight, 0);
   let got = 0;
   const checks: QualityCheck[] = RULES.map((r) => {

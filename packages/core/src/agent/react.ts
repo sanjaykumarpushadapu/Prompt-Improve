@@ -4,6 +4,7 @@ import type { TargetProfile } from "../targets/profiles.js";
 import type { Analysis, ChatMessage, Provider } from "../types.js";
 import { selfCheckTools, type DraftState, type ToolRegistry } from "./tools.js";
 
+/** One recorded iteration of the self-check loop: the model's reasoning, the action it chose and the tool result. */
 export interface ReActStep {
   thought: string;
   /** A tool name, or "revise". */
@@ -12,6 +13,7 @@ export interface ReActStep {
   observation?: string;
 }
 
+/** Outcome of `runSelfCheck`: the chosen prompt, the full trace and why the loop stopped. */
 export interface SelfCheckResult {
   /** The final prompt: the last revision, or the starting draft if revising lowered the score. */
   prompt: string;
@@ -25,6 +27,7 @@ export interface SelfCheckResult {
   rolledBack: boolean;
 }
 
+/** Inputs and limits for `runSelfCheck`. The limits bound the number of model calls and the context size. */
 export interface SelfCheckOptions {
   request: string;
   draft: string;
@@ -41,6 +44,10 @@ export interface SelfCheckOptions {
   onStep?: (step: ReActStep, index: number) => void;
 }
 
+/**
+ * Build the system prompt for the self-check loop, listing the available tools and the three reply forms
+ * (tool call, revise, finish) that `parseStep` understands.
+ */
 export function selfCheckSystem(tools: ToolRegistry): string {
   return `You are the self-check step of a prompt-improvement tool. A draft prompt has been written from a person's rough request.
 Your job: check the draft with the tools, fix real problems, and stop when it is good. Work in a loop:
@@ -62,20 +69,30 @@ Reply with ONE of these per turn, and nothing else:
 3. Done: {"thought": "why the draft is good now", "action": "finish"}`;
 }
 
+/** Untrusted JSON fields as parsed from the model reply; each field is type-checked before use. */
 interface RawStep {
   thought?: unknown;
   action?: unknown;
   input?: unknown;
 }
 
-/** Split a reply into its JSON action and an optional <prompt> block (kept out of the JSON to avoid escaping). */
+/**
+ * Split a reply into its JSON action and an optional <prompt> block (kept out of the JSON to avoid escaping).
+ * Throws (via `parseJsonObject`) when no JSON object is found; the caller counts that as a parse error.
+ */
 export function parseStep(text: string): { raw: RawStep; prompt?: string } {
+  // Remove the prompt block first so braces inside the revised prompt cannot confuse the JSON extraction.
   const m = text.match(/<prompt>\s*([\s\S]*?)\s*<\/prompt>/i);
   const rest = m ? text.replace(m[0], "") : text;
   return { raw: parseJsonObject<RawStep>(rest), prompt: m?.[1] };
 }
 
-/** ReAct loop (Thought -> Action -> Observation) that checks and fixes a draft prompt with offline tools. */
+/**
+ * ReAct loop (Thought -> Action -> Observation) that checks and fixes a draft prompt with offline tools.
+ * Costs one model call per turn, at most `maxSteps + 2` calls (the extra two absorb malformed replies).
+ * Stops on "finish", the step limit, a repeated identical call, or two parse errors. If the final draft
+ * scores lower than the starting draft on the offline scorer, the revisions are discarded (rolled back).
+ */
 export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): Promise<SelfCheckResult> {
   const maxSteps = opts.maxSteps ?? 6;
   const maxRevisions = opts.maxRevisions ?? 3;
@@ -91,6 +108,8 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
   let lastCall = "";
   let stoppedBy: SelfCheckResult["stoppedBy"] = "max-steps";
 
+  // Append a step to the trace and feed the observation back to the model. Long observations are
+  // truncated to keep the conversation (and token cost) bounded; tool output is fenced as untrusted data.
   const record = (step: ReActStep, reply: string) => {
     if (step.observation && step.observation.length > maxObs) step.observation = step.observation.slice(0, maxObs) + " …[truncated]";
     trace.push(step);
@@ -101,12 +120,14 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
     );
   };
 
+  // `turn` caps total model calls (including malformed replies that add no step); `trace.length` caps recorded steps.
   for (let turn = 0; turn < maxSteps + 2 && trace.length < maxSteps; turn++) {
     const text = await provider.complete({ system, messages, maxTokens: 3000 });
     let parsed: ReturnType<typeof parseStep>;
     try {
       parsed = parseStep(text);
     } catch {
+      // Unparseable reply: nudge the model once, give up on the second failure.
       if (++parseErrors >= 2) {
         stoppedBy = "parse-errors";
         break;
@@ -114,6 +135,7 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
       messages.push({ role: "assistant", content: text }, { role: "user", content: "That was not in the required form. Reply with one JSON object (plus a <prompt> block only for revise)." });
       continue;
     }
+    // Fields come from model output, so accept only strings and fall back to empty values.
     const { raw } = parsed;
     const action = typeof raw.action === "string" ? raw.action.trim() : "";
     const thought = typeof raw.thought === "string" ? raw.thought : "";
@@ -121,6 +143,7 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
       stoppedBy = "finish";
       break;
     }
+    // Valid JSON but no action: shares the same two-strike parse-error budget.
     if (!action) {
       if (++parseErrors >= 2) {
         stoppedBy = "parse-errors";
@@ -134,13 +157,16 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
     }
 
     if (action === "revise") {
+      // Prefer the <prompt> block; accept the JSON "input" field as a fallback for models that ignore the format.
       const next = (parsed.prompt ?? (typeof raw.input === "string" ? raw.input : "")).trim();
+      // Submitting the identical revision twice in a row means the model is stuck.
       const call = `revise\u0000${next}`;
       if (call === lastCall) {
         stoppedBy = "repeat";
         break;
       }
       lastCall = call;
+      // Empty or over-limit revisions are reported back as errors instead of being applied.
       let observation: string;
       if (!next) observation = "Error: no new prompt found. Put the complete prompt in <prompt>...</prompt>.";
       else if (revisions >= maxRevisions) observation = `Error: revision limit (${maxRevisions}) reached. Finish now.`;
@@ -154,13 +180,16 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
       continue;
     }
 
+    // Tool call. Non-string inputs are serialised so tools always receive a string.
     const input = typeof raw.input === "string" ? raw.input : raw.input === undefined ? "" : JSON.stringify(raw.input);
+    // The revision count is part of the key: re-running a check after a revision is legitimate, not a repeat.
     const call = `${action}\u0000${input}\u0000${revisions}`;
     if (call === lastCall) {
       stoppedBy = "repeat";
       break;
     }
     lastCall = call;
+    // Unknown tools and tool failures become error observations so the model can recover; the loop never throws here.
     const tool = tools.get(action);
     const observation = tool
       ? await tool.run(input).catch((e: any) => `Error: ${tool.name} failed (${e?.message ?? e}).`)
@@ -168,6 +197,7 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
     record({ thought, action, input, observation }, text);
   }
 
+  // Safety net: never return a draft the offline scorer rates worse than what we started with.
   const before = scorePrompt(start).score;
   const finalScore = scorePrompt(state.prompt).score;
   const rolledBack = finalScore < before;
@@ -182,8 +212,10 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
   };
 }
 
+/** Build the first user message: the original request, target tool, answered clarifications and the draft. */
 function buildIntro(opts: SelfCheckOptions): string {
   const parts = [`<request>\n${opts.request}\n</request>`, `<target_tool>${opts.target.label}</target_tool>`];
+  // Only answered questions are included; unanswered ones add noise without constraining the fixes.
   if (opts.analysis) {
     const qa = opts.analysis.questions
       .map((q) => (opts.answers?.[q.id] ? `Q: ${q.question}\nA: ${opts.answers[q.id]}` : ""))

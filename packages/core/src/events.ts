@@ -63,8 +63,10 @@ export interface RephraseEvent {
   ms: number;
 }
 
+/** Any line in the event log. Events for one run are linked by `id`. */
 export type AppEvent = ImproveEvent | FeedbackEvent | ScoreEvent | RephraseEvent;
 
+/** Usage numbers for `GET /api/stats`. Rates are 0-1 and null when there is nothing to divide by. */
 export interface UsageStats {
   prompts: number;
   rated: number;
@@ -76,21 +78,33 @@ export interface UsageStats {
   avgSeconds: number | null;
 }
 
-/** Rough share of characters changed between two texts (0 = same, 1 = completely different). */
+/**
+ * Rough share of characters changed between two texts (0 = same, 1 = completely different).
+ * Only the span between the common prefix and common suffix counts as changed, so it is O(n)
+ * and cheap, but a move or several scattered edits count as one large change.
+ */
 export function editRatio(original: string, edited: string): number {
   if (original === edited) return 0;
+  // Skip the common prefix, then the common suffix (never crossing the prefix).
   let start = 0;
   while (start < original.length && start < edited.length && original[start] === edited[start]) start++;
   let endA = original.length;
   let endB = edited.length;
   while (endA > start && endB > start && original[endA - 1] === edited[endB - 1]) { endA--; endB--; }
   const changed = Math.max(endA - start, endB - start);
+  // The `1` guards against dividing by zero when both texts are empty.
   return Math.min(1, changed / Math.max(original.length, edited.length, 1));
 }
 
+/** Mean of a list, or null for an empty list. */
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+/** Round to `d` decimals, passing null through. */
 const round = (x: number | null, d = 2) => (x === null ? null : Math.round(x * 10 ** d) / 10 ** d);
 
+/**
+ * Usage stats over the whole event log. Ratings and copies are counted per run, not per event,
+ * so repeated clicks on the same run do not skew the rates.
+ */
 export function summarize(events: AppEvent[]): UsageStats {
   const runs = events.filter((e): e is ImproveEvent => e.type === "improve");
   // Latest rating per run wins (the person may change their mind).
@@ -116,20 +130,32 @@ export function summarize(events: AppEvent[]): UsageStats {
   };
 }
 
-/** Append-only JSON Lines log. One file, easy to read, back up or delete. */
+/**
+ * Append-only JSON Lines log. One file, easy to read, back up or delete.
+ * It holds the user's prompts, so it stays local. There is no locking: callers append one
+ * small line at a time, and readers tolerate a partly written last line.
+ */
 export class EventStore {
+  /** @param file Path to the `.jsonl` file; it and its folder are created on first append. */
   constructor(readonly file: string) {}
 
+  /** Append one event as a single line, creating the folder if needed. */
   async append(event: AppEvent): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true });
     await appendFile(this.file, JSON.stringify(event) + "\n", "utf8");
   }
 
+  /**
+   * Read every event in file order. Reads the whole file into memory on each call.
+   * @returns An empty list when the file does not exist yet; unparseable lines are skipped.
+   * @throws On file errors other than a missing file (for example permissions).
+   */
   async readAll(): Promise<AppEvent[]> {
     let text: string;
     try {
       text = await readFile(this.file, "utf8");
     } catch (e: any) {
+      // No log yet is normal on a fresh install.
       if (e?.code === "ENOENT") return [];
       throw e;
     }

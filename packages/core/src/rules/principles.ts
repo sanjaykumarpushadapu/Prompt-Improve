@@ -16,4 +16,5 @@ export const PRINCIPLES: string[] = [
   "Use placeholders like {{PASTE_PAPER_HERE}} for material the person still has to paste in.",
 ];
 
+/** The principles as a numbered list, ready to embed in the compose and critique system prompts. */
 export const PRINCIPLES_TEXT = PRINCIPLES.map((p, i) => `${i + 1}. ${p}`).join("\n");

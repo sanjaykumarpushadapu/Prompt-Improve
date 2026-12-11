@@ -4,9 +4,16 @@ import { RephraseCard } from "./components/RephraseCard";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Alert, Button, Card, Elapsed, Field, Spinner, TextArea, TextInput } from "./components/ui";
 
+/**
+ * UI state machine for the single page:
+ * idle → analyzing → questions → composing → done (improve flow), or idle → rephrasing → rephrased.
+ * Cancel and errors return to idle (or questions, if a compose fails after questions were shown).
+ */
 type Stage = "idle" | "analyzing" | "questions" | "composing" | "done" | "rephrasing" | "rephrased";
+/** One saved improve run in the recent-prompts list (persisted under localStorage `pi.history`). */
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
 
+/** Short relative time for history entries; falls back to a locale date after a day. */
 function timeAgo(at: number): string {
   const s = Math.round((Date.now() - at) / 1000);
   if (s < 60) return "just now";
@@ -15,10 +22,12 @@ function timeAgo(at: number): string {
   return new Date(at).toLocaleDateString();
 }
 
+/** Read recent prompts from localStorage `pi.history`; returns [] on missing, corrupt or blocked storage. */
 function loadHistory(): HistoryItem[] {
   try { return JSON.parse(localStorage.getItem("pi.history") ?? "[]"); } catch { return []; }
 }
 
+/** Thumbs up/down toggle for rating a result; the down variant is the same icon rotated 180°. */
 function RateButton({ up, active, onClick }: { up: boolean; active: boolean; onClick: () => void }) {
   return (
     <button
@@ -44,34 +53,52 @@ function RateButton({ up, active, onClick }: { up: boolean; active: boolean; onC
   );
 }
 
+/**
+ * The whole single-page app: header, input editor, clarifying questions, improved-prompt or rephrase result,
+ * feedback, usage stats and recent-prompt history.
+ * All request state lives here; only one model request runs at a time, tracked by `activeRequestRef`.
+ */
 export default function App() {
+  // Server config (provider, model, health) and its polling error.
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
   const [input, setInput] = useState("");
+  // User preferences persisted in localStorage: `pi.ask` (ask clarifying questions first, default on)
+  // and `pi.selfcheck` (run the self-check agent, default off).
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
   const [selfCheck, setSelfCheck] = useState(localStorage.getItem("pi.selfcheck") === "yes");
   const [rephraseResult, setRephraseResult] = useState<RephraseResult | null>(null);
+  // Improve-flow state: current stage, analysis with its questions, the user's answers and the final result.
   const [stage, setStage] = useState<Stage>("idle");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ImproveResult | null>(null);
   const [error, setError] = useState("");
+  // Text for the polite aria-live region, so status changes are announced to screen readers.
   const [announcement, setAnnouncement] = useState("");
+  // Key of the last copied item, used to flip button labels to "Copied".
   const [copied, setCopied] = useState("");
+  // Editable copy of the generated prompt; compared with the original when copied (edit-ratio feedback).
   const [edited, setEdited] = useState("");
+  // Feedback state for the current result; reset whenever a new result arrives.
   const [rating, setRating] = useState<1 | -1 | null>(null);
   const [note, setNote] = useState("");
   const [noteSent, setNoteSent] = useState(false);
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [showQuality, setShowQuality] = useState(false);
+  // Lazy initializer so localStorage is read once on mount, not on every render.
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
   const [cancelled, setCancelled] = useState(false);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  // Controller of the in-flight request. Each request compares against it after awaiting, so a response
+  // that arrives after cancel or after a newer request started is ignored (stale-request guard).
   const activeRequestRef = useRef<AbortController | null>(null);
   // Model time spent on the analyze call of the current run. Kept apart from compose time so the
   // shown duration excludes the time the person spends answering clarifying questions.
   const analyzeMsRef = useRef(0);
 
+  // Poll /api/config every 15 s so the provider health badge updates without a reload
+  // (e.g. after the person starts Ollama or signs in). `active` drops responses after unmount.
   useEffect(() => {
     let active = true;
     const refreshProviderStatus = () => {
@@ -95,15 +122,19 @@ export default function App() {
   }, []);
   // Refresh usage stats when a new result arrives or is rated.
   useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
+  // Persist the two toggles whenever they change (keys `pi.ask` and `pi.selfcheck`).
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
   useEffect(() => { localStorage.setItem("pi.selfcheck", selfCheck ? "yes" : "no"); }, [selfCheck]);
 
+  // Any in-flight model call disables the inputs and shows the cancel button.
   const busy = stage === "analyzing" || stage === "composing" || stage === "rephrasing";
   const resultRef = useRef<HTMLElement>(null);
 
+  // Abort any in-flight request on unmount.
   useEffect(() => () => activeRequestRef.current?.abort(), []);
 
   // Keep keyboard and screen-reader users oriented as new output is shown.
+  // Results get focus; questions are only scrolled to so focus stays where the person is typing.
   useEffect(() => {
     if (stage === "questions" || stage === "done" || stage === "rephrased") {
       if (stage !== "questions") resultRef.current?.focus({ preventScroll: true });
@@ -113,11 +144,21 @@ export default function App() {
       });
     }
   }, [stage]);
+  // After a cancel, return focus to the input so the person can edit and retry.
   useEffect(() => {
     if (cancelled && stage === "idle") document.getElementById("input")?.focus();
   }, [cancelled, stage]);
+  // "quick" skips questions and critique in the engine; "guided" asks them.
   const mode = askFirst ? "guided" : "quick";
 
+  /**
+   * Second half of the improve flow: calls /api/improve and shows the result.
+   * Reuses the controller created by `start()` (it stays active through the questions step) so one
+   * cancel covers analyze and compose; a new controller is created only when none is active.
+   * On success, records elapsed model time and prepends the run to history (max 30, `pi.history`).
+   * @param a Analysis from the analyze step; omitted in quick mode (the server analyzes itself).
+   * @param ans Answers to clarifying questions, keyed by question id.
+   */
   async function compose(a?: Analysis, ans?: Record<string, string>) {
     const controller = activeRequestRef.current ?? new AbortController();
     activeRequestRef.current = controller;
@@ -127,11 +168,13 @@ export default function App() {
     try {
       const startedAt = performance.now();
       const r = await api.improve({ input, mode, analysis: a, answers: ans, selfCheck }, controller.signal);
+      // Stale-request guard: drop the response if it was cancelled or superseded meanwhile.
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
       setElapsedMs(analyzeMsRef.current + performance.now() - startedAt);
       setResult(r);
       setEdited(r.prompt);
+      // New result: clear feedback from the previous one.
       setRating(null); setNote(""); setNoteSent(false);
       setAnnouncement("Improved prompt is ready.");
       setStage("done");
@@ -139,18 +182,26 @@ export default function App() {
       setHistory(next);
       localStorage.setItem("pi.history", JSON.stringify(next));
     } catch (e: any) {
+      // Aborts are user-initiated (cancel/unmount), not errors.
       if (e.name === "AbortError" || controller.signal.aborted) return;
       if (activeRequestRef.current === controller) activeRequestRef.current = null;
       setError(e.message);
       setAnnouncement(`Request failed: ${e.message}`);
+      // Return to the questions step if there were any, so the answers are not lost.
       setStage(a?.questions.length ? "questions" : "idle");
     }
   }
 
+  /**
+   * Main "Improve" action. In quick mode goes straight to `compose()`; otherwise analyzes first
+   * and either shows clarifying questions or composes immediately when there are none.
+   * Ignored while busy or when the input is blank.
+   */
   async function start() {
     if (!input.trim() || busy) return;
     const controller = new AbortController();
     activeRequestRef.current = controller;
+    // Clear output from any previous run (improve or rephrase).
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
     analyzeMsRef.current = 0;
     if (!askFirst) return compose();
@@ -158,10 +209,12 @@ export default function App() {
     try {
       const startedAt = performance.now();
       const { analysis: a } = await api.analyze({ input, mode }, controller.signal);
+      // Stale-request guard, same as in compose().
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       analyzeMsRef.current = performance.now() - startedAt;
       setAnalysis(a);
       setAnswers({});
+      // The controller stays active during the questions step so Cancel still works and compose() reuses it.
       if (a.questions.length) setStage("questions");
       else await compose(a, {});
     } catch (e: any) {
@@ -173,6 +226,10 @@ export default function App() {
     }
   }
 
+  /**
+   * "Rephrase" action: one /api/proofread call that fixes spelling/grammar and rephrases the input.
+   * Clears any previous improve or rephrase output first; ignored while busy or when the input is blank.
+   */
   async function startRephrase() {
     if (!input.trim() || busy) return;
     const controller = new AbortController();
@@ -182,6 +239,7 @@ export default function App() {
     try {
       const startedAt = performance.now();
       const r = await api.rephraseText(input, controller.signal);
+      // Stale-request guard: ignore responses for a cancelled or superseded request.
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
       setElapsedMs(performance.now() - startedAt);
@@ -189,6 +247,7 @@ export default function App() {
       setAnnouncement("Rephrased text is ready.");
       setStage("rephrased");
     } catch (e: any) {
+      // Aborts come from Cancel or unmount and are not shown as errors.
       if (e.name === "AbortError" || controller.signal.aborted) return;
       if (activeRequestRef.current === controller) activeRequestRef.current = null;
       setError(e.message);
@@ -197,6 +256,10 @@ export default function App() {
     }
   }
 
+  /**
+   * Abort the in-flight request (analyze, compose or rephrase) and return to idle.
+   * Clearing the ref first makes any late response fail the stale-request guard.
+   */
   function cancelGeneration() {
     const controller = activeRequestRef.current;
     if (!controller) return;
@@ -208,24 +271,28 @@ export default function App() {
     setStage("idle");
   }
 
+  /** Copy the (possibly edited) prompt and log a copy event so the server can measure how much people edit. */
   function copyResult() {
     if (!result) return;
     copy(edited, "result");
     api.feedback({ id: result.id, type: "copy", original: result.prompt, copied: edited });
   }
 
+  /** Record a thumbs up/down for the current result (fire-and-forget). */
   function rate(value: 1 | -1) {
     if (!result) return;
     setRating(value);
     api.feedback({ id: result.id, type: "rating", value });
   }
 
+  /** Send the optional "what was wrong" note as a thumbs-down rating with text; blank notes are ignored. */
   function sendNote() {
     if (!result || !note.trim()) return;
     api.feedback({ id: result.id, type: "rating", value: -1, note: note.trim() });
     setNoteSent(true);
   }
 
+  /** Log a regenerate event for the current result, then compose again with the same analysis and answers. */
   function regenerate() {
     if (!result) return;
     api.feedback({ id: result.id, type: "regenerate" });
@@ -234,6 +301,10 @@ export default function App() {
     compose(analysis ?? undefined, analysis ? answers : undefined);
   }
 
+  /**
+   * Copy text to the clipboard and flash "Copied" on the button identified by `key` for 1.5 s.
+   * Clipboard access can fail (insecure context, permission denied); then ask the person to copy manually.
+   */
   async function copy(text: string, key: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -246,10 +317,17 @@ export default function App() {
     }
   }
 
+  /** Display label for a target id from server config; falls back to the raw id before config loads. */
   const targetLabel = (id: string) => config?.targets.find((t) => t.id === id)?.label ?? id;
+  /** Target label without its trailing "(...)" detail, for compact lists. */
   const targetName = (id: string) => targetLabel(id).replace(/ \(.*\)$/, "");
+  /** Move focus to the main input textarea. */
   const focusInput = () => document.getElementById("input")?.focus();
 
+  /**
+   * Load a history entry into the editor and reset the flow to idle.
+   * Asks for confirmation before overwriting different, non-empty text.
+   */
   function loadHistoryItem(item: HistoryItem) {
     if (input.trim() && input !== item.input && !window.confirm("Replace your current text with this recent prompt?")) return;
     setInput(item.input);
@@ -263,6 +341,7 @@ export default function App() {
     focusInput();
   }
 
+  /** After confirmation, remove all recent prompts from state and from localStorage `pi.history`. */
   const clearHistory = () => {
     if (!history.length || !window.confirm("Clear all recent prompts?")) return;
     setHistory([]);
@@ -273,6 +352,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh min-w-0 flex-col">
+      {/* Single live region for status announcements (ready, copied, failed, cancelled). */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
       {/* Header: brand left, theme toggle right */}
       <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-y-2 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
@@ -281,6 +361,7 @@ export default function App() {
           <span className="text-[15px] font-semibold tracking-tight">Prompt Improver</span>
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          {/* Provider status pill (refreshed by the 15 s config poll); hidden until config loads. */}
           {config && (
             <div
               role="status"
@@ -314,6 +395,7 @@ export default function App() {
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="flex w-full flex-row-reverse flex-wrap items-start gap-6 px-4 py-8">
+          {/* Recent prompts disclosure; first in the DOM but shown at the right edge via flex-row-reverse. */}
           {history.length > 0 && (
             <details className="w-72 max-w-full rounded-card border border-zinc-200 bg-white p-4 shadow-card dark:border-zinc-800 dark:bg-zinc-900/60">
               <summary className="cursor-pointer font-semibold text-zinc-800 dark:text-zinc-200">
@@ -343,6 +425,7 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+              {/* Usage stats from /api/stats, nested inside the history panel. */}
               {stats && stats.prompts > 0 && (
                 <details className="mt-3 border-t border-zinc-200 pt-3 text-[13px] text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
                   <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-300">Usage stats</summary>
@@ -360,11 +443,13 @@ export default function App() {
                 <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">Turn your text into a prompt or fix spelling and grammar before rephrasing for clarity.</p>
               </div>
 
+              {/* Setup problems reported by the server, or the server being unreachable. */}
               {config?.setupError && <Alert>{config.setupError}</Alert>}
               {configError && (
                 <Alert>Cannot reach the server: {configError}. Start it with <code className="font-mono">npm run dev</code>.</Alert>
               )}
 
+              {/* Editor card: request text, improve options and the action buttons. */}
               <Card>
               <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); start(); }}>
                 <Field
@@ -380,6 +465,7 @@ export default function App() {
                     onChange={(e) => {
                       const nextInput = e.target.value;
                       setInput(nextInput);
+                      // Pending questions belong to the old text; drop them so the person re-analyzes.
                       if (stage === "questions") {
                         setStage("idle");
                         setAnalysis(null);
@@ -392,6 +478,7 @@ export default function App() {
                   />
                 </Field>
 
+                {/* Options (persisted to pi.ask / pi.selfcheck) on the left, actions on the right. */}
                 <div className="flex flex-wrap items-end gap-4">
                     <fieldset className="flex min-w-0 flex-col gap-1.5">
                       <legend className="mb-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">Improve prompt options</legend>
@@ -451,6 +538,7 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* During the questions stage the error is shown inside the questions form instead. */}
                 {error && stage !== "questions" && <Alert>{error}</Alert>}
               </form>
               </Card>
@@ -459,12 +547,14 @@ export default function App() {
             {/* Result: questions, progress or the finished prompt */}
             <section aria-label="Result" ref={resultRef} tabIndex={-1} className="flex scroll-mt-6 flex-col focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-500">
 
+              {/* Shown after Cancel until the next run starts. */}
               {cancelled && stage === "idle" && (
                 <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                   Generation canceled. You can change the request and try again.
                 </div>
               )}
 
+              {/* Progress: analyze call in flight. */}
               {stage === "analyzing" && (
                 <Card>
                   <div className="flex items-center justify-between gap-4">
@@ -476,6 +566,7 @@ export default function App() {
                 </Card>
               )}
 
+              {/* Clarifying questions; blank answers fall back to each question's default (shown as placeholder). */}
               {stage === "questions" && analysis && (
                 <Card title="A few quick questions">
                   <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); compose(analysis, answers); }}>
@@ -494,6 +585,7 @@ export default function App() {
                     ))}
                     {error && <Alert>{error}</Alert>}
                     <div className="flex justify-end gap-3">
+                      {/* Skip sends no answers, so every question uses its default. */}
                       <Button onClick={() => compose(analysis, {})}>Skip</Button>
                       <Button type="submit" variant="primary">Write the prompt</Button>
                     </div>
@@ -501,6 +593,7 @@ export default function App() {
                 </Card>
               )}
 
+              {/* Progress: compose (and optional self-check) in flight. */}
               {stage === "composing" && (
                 <Card>
                   <div className="flex items-center justify-between gap-4">
@@ -512,6 +605,7 @@ export default function App() {
                 </Card>
               )}
 
+              {/* Progress: proofread/rephrase call in flight. */}
               {stage === "rephrasing" && (
                 <Card>
                   <div className="flex items-center justify-between gap-4">
@@ -523,6 +617,7 @@ export default function App() {
                 </Card>
               )}
 
+              {/* Rephrase result; "Use" moves the text back into the editor, "New text" clears everything. */}
               {rephraseResult && stage === "rephrased" && (
                 <RephraseCard
                   result={rephraseResult}
@@ -534,6 +629,7 @@ export default function App() {
                 />
               )}
 
+              {/* Improved prompt: before → after score, editable prompt, actions, feedback and self-check trace. */}
               {result && stage === "done" && (
                 <Card
                   title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel(result.target)}</span><Elapsed ms={elapsedMs} /></>}
@@ -554,6 +650,7 @@ export default function App() {
                     </button>
                   }
                 >
+                  {/* Quality breakdown toggled by the "Prompt quality" button; lists the after-score checks. */}
                   <div id="quality-panel" hidden={!showQuality} className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-950">
                     <p className="text-zinc-700 dark:text-zinc-300">
                       A quick automatic check (0–100) of 8 things good prompts have. Your text scored <b>{result.before.score}</b>; the new prompt scores <b>{result.after.score}</b>. A high score means well structured, not guaranteed perfect.
@@ -567,6 +664,7 @@ export default function App() {
                       ))}
                     </ul>
                   </div>
+                  {/* Editable result; height follows the line count, clamped to 8–24 rows. */}
                   <TextArea
                     id="result-prompt"
                     aria-label="Improved prompt (you can edit it before copying)"
@@ -575,6 +673,7 @@ export default function App() {
                     rows={Math.min(24, Math.max(8, edited.split("\n").length + 1))}
                     className="font-mono text-[13px]"
                   />
+                  {/* Result actions on the left, thumbs rating on the right. */}
                   <div className="mt-4 flex items-center gap-2">
                     <Button variant="primary" onClick={copyResult}>
                       {copied === "result" ? "Copied" : "Copy prompt"}
@@ -588,12 +687,14 @@ export default function App() {
                     </div>
                   </div>
                   <span className="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : rating ? "Thanks for the feedback" : ""}</span>
+                  {/* Optional note after a thumbs-down; hidden once sent. */}
                   {rating === -1 && !noteSent && (
                     <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); sendNote(); }}>
                       <TextInput aria-label="What was wrong?" placeholder="What was wrong? (optional, helps the tool learn)" value={note} onChange={(e) => setNote(e.target.value)} />
                       <Button type="submit" disabled={!note.trim()}>Send</Button>
                     </form>
                   )}
+                  {/* Self-check agent trace (only when self-check ran); observations are truncated to 400 chars. */}
                   {result.selfCheck && (
                     <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                       <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">
@@ -617,6 +718,7 @@ export default function App() {
                       </p>
                     </details>
                   )}
+                  {/* Model's notes on what changed versus the original request. */}
                   {result.notes.length > 0 && (
                     <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                       <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">

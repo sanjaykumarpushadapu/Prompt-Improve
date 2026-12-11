@@ -3,8 +3,14 @@ import { TEMPLATES } from "./rules/templates.js";
 import type { TargetProfile } from "./targets/profiles.js";
 import type { Analysis, FewShotExample, TaskType } from "./types.js";
 
+/** Comma-separated task type ids, listed in the analyze prompt so the model picks a known type. */
 const TASK_TYPES = Object.keys(TEMPLATES).join(", ");
 
+/**
+ * System prompt for the analyze step: classify the request and return JSON with goal, constraints,
+ * missing facts and up to `maxQuestions` clarifying questions (each with a default answer).
+ * Includes each template's typical gaps so questions target what usually matters for that task type.
+ */
 export function analyzeSystem(maxQuestions: number): string {
   const gaps = Object.entries(TEMPLATES)
     .map(([k, t]) => `- ${k}: ${t.typicalGaps.join("; ")}`)
@@ -35,6 +41,7 @@ Typical gaps by task type:
 ${gaps}`;
 }
 
+/** Section order and guidance from the task template; unknown task types fall back to the general template. */
 function sectionsFor(taskType: TaskType): string {
   const t = TEMPLATES[taskType] ?? TEMPLATES.general;
   return `Task type: ${t.label}
@@ -43,6 +50,7 @@ Task-specific guidance:
 ${t.guidance.map((g) => `- ${g}`).join("\n")}`;
 }
 
+/** Describe the target tool's structure, optional length limit and style rules for compose and critique. */
 function targetText(target: TargetProfile): string {
   return `Target tool: ${target.label}
 Structure: ${target.structure === "xml" ? "XML tags" : target.structure === "markdown" ? "Markdown headings" : "plain labelled paragraphs, no heavy markup"}
@@ -50,6 +58,11 @@ ${target.maxWords ? `Keep the prompt under about ${target.maxWords} words.\n` : 
 ${target.style.map((s) => `- ${s}`).join("\n")}`;
 }
 
+/**
+ * System prompt for the compose step: principles, task template and target style, plus a reasoning
+ * instruction only when the analysis says the task needs it. `guidance` (learned instructions) is
+ * appended only when non-blank. The reply must use the <prompt>/<notes> form parsed by `parseTagged`.
+ */
 export function composeSystem(analysis: Analysis, target: TargetProfile, guidance?: string): string {
   return `You are an expert prompt engineer. Turn a person's rough request into the best possible prompt
 for them to paste into an AI tool. Write the prompt in the person's voice, addressed to the AI tool.
@@ -73,6 +86,11 @@ Respond in exactly this form:
 </notes>`;
 }
 
+/**
+ * User message for the compose step: optional few-shot examples, the original request, the analysis
+ * (questions omitted, since they are repeated with their answers under <clarifications>) and any extra context.
+ * Unanswered questions fall back to their default answers. Empty sections are left out entirely.
+ */
 export function composeUser(
   input: string,
   analysis: Analysis,
@@ -102,6 +120,10 @@ ${qa ? `\n<clarifications>\n${qa}\n</clarifications>\n` : ""}${context ? `\n<ext
 Write the improved prompt now.`;
 }
 
+/**
+ * System prompt for the critique step: a separate reviewer pass that fixes vague or conflicting instructions
+ * and replaces invented facts with {{PLACEHOLDERS}}. Uses the same <prompt>/<notes> reply form as compose.
+ */
 export function critiqueSystem(target: TargetProfile): string {
   return `You are a strict reviewer of prompts. Check the draft prompt against the rules and the target tool,
 then return an improved version. Fix: vague verbs, missing output format, missing success criteria,
@@ -122,6 +144,7 @@ Respond in exactly this form:
 </notes>`;
 }
 
+/** User message for the critique step; the original request lets the reviewer spot invented facts in the draft. */
 export function critiqueUser(input: string, draft: string): string {
   return `<original_request>
 ${input}

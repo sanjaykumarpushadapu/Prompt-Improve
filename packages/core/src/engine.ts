@@ -6,7 +6,11 @@ import { scorePrompt } from "./score.js";
 import { TARGETS } from "./targets/profiles.js";
 import type { Analysis, ImproveOptions, ImproveResult, Provider, TaskType } from "./types.js";
 
-/** Parse a <prompt>...</prompt><notes>...</notes> response. */
+/**
+ * Parse a <prompt>...</prompt><notes>...</notes> response.
+ * If the model omitted the <prompt> tags, the whole reply (minus any trailing notes) is used as the prompt.
+ * Note lines are stripped of bullets, and the "No changes needed" placeholder is dropped.
+ */
 export function parseTagged(text: string): { prompt: string; notes: string[] } {
   const p = text.match(/<prompt>\s*([\s\S]*?)\s*<\/prompt>/i);
   const n = text.match(/<notes>\s*([\s\S]*?)\s*<\/notes>/i);
@@ -20,6 +24,11 @@ export function parseTagged(text: string): { prompt: string; notes: string[] } {
   return { prompt, notes };
 }
 
+/**
+ * Coerce an untrusted analysis (model JSON or a client-supplied object) into a valid `Analysis`.
+ * Unknown task types fall back to "general", non-string list items are dropped, questions are capped at
+ * `maxQuestions` and given stable ids (`q1`, `q2`, ...) and a default answer when missing.
+ */
 export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number): Analysis {
   const taskType = (raw.taskType && raw.taskType in TEMPLATES ? raw.taskType : "general") as TaskType;
   const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
@@ -45,9 +54,18 @@ export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number):
   };
 }
 
+/**
+ * The prompt-improvement pipeline: analyze -> clarify -> compose -> critique -> self-check (optional) -> adapt.
+ * Stateless apart from the provider, so one instance can serve concurrent requests.
+ */
 export class PromptEngine {
   constructor(private provider: Provider) {}
 
+  /**
+   * Classify the request and pick up to `maxQuestions` clarifying questions (one model call, JSON mode).
+   * Extra context is truncated to 4000 characters to keep this cheap call small.
+   * @throws Error when the model reply contains no parseable JSON object.
+   */
   async analyze(input: string, maxQuestions = 3, context?: string): Promise<Analysis> {
     const text = await this.provider.complete({
       system: analyzeSystem(maxQuestions),
@@ -65,6 +83,12 @@ export class PromptEngine {
     return normalizeAnalysis(parseJsonObject<Partial<Analysis>>(text), maxQuestions);
   }
 
+  /**
+   * Turn a rough request into a structured prompt for the chosen target.
+   * Model calls: analyze (skipped when `options.analysis` is given), compose, critique (skipped in quick mode
+   * or with `skipCritique`), plus up to `maxSteps + 2` for the optional self-check. Usually 2–3 calls in total.
+   * @throws Error for empty input or an unknown target, and propagates provider/parse errors.
+   */
   async improve(input: string, options: ImproveOptions = {}): Promise<ImproveResult> {
     const trimmed = input.trim();
     if (!trimmed) throw new Error("Input is empty: type what you want the AI to do.");
@@ -72,9 +96,11 @@ export class PromptEngine {
     const target = TARGETS[targetId];
     if (!target) throw new Error(`Unknown target "${targetId}".`);
     const mode = options.mode ?? "guided";
+    // Quick mode never asks questions, regardless of `maxQuestions`.
     const maxQuestions = mode === "quick" ? 0 : options.maxQuestions ?? 3;
     const step = options.onStep ?? (() => {});
 
+    // Reuse a prior analysis (two-phase UI flow: analyze, show questions, then improve) to save a model call.
     let analysis: Analysis;
     if (options.analysis) {
       analysis = normalizeAnalysis(options.analysis, maxQuestions);
@@ -83,6 +109,8 @@ export class PromptEngine {
       analysis = await this.analyze(trimmed, maxQuestions, options.context);
     }
 
+    // Answer sources, in priority order: answers passed in, an interactive callback, then defaults.
+    // Blank answers always fall back to the question's default so every question has an answer.
     const answers: Record<string, string> = {};
     if (options.answers) {
       for (const q of analysis.questions) {
@@ -100,6 +128,7 @@ export class PromptEngine {
       for (const q of analysis.questions) answers[q.id] = q.defaultAnswer;
     }
 
+    // Few-shot examples may be a fixed list or picked per task type once the analysis is known.
     const examples = typeof options.examples === "function" ? options.examples(analysis) : options.examples ?? [];
 
     step("compose");
@@ -122,6 +151,7 @@ export class PromptEngine {
           messages: [{ role: "user", content: critiqueUser(trimmed, prompt) }],
         }),
       );
+      // An empty critique result means the reply was unusable: keep the composed draft rather than blanking it.
       if (revised.prompt) {
         prompt = revised.prompt;
         notes.push(...revised.notes);
@@ -132,6 +162,7 @@ export class PromptEngine {
     if (options.selfCheck) {
       step("self-check");
       const sc = typeof options.selfCheck === "object" ? options.selfCheck : {};
+      // Undefined limits fall back to runSelfCheck's defaults (6 steps, 3 revisions).
       selfCheck = await runSelfCheck(this.provider, {
         request: trimmed,
         draft: prompt,
@@ -142,22 +173,27 @@ export class PromptEngine {
         maxRevisions: sc.maxRevisions,
       });
       prompt = selfCheck.prompt;
+      // Only mention the self-check when it actually changed the prompt.
       if (selfCheck.revisions && !selfCheck.rolledBack) {
         notes.push(`Self-check: ${selfCheck.revisions} revision(s), quality score ${selfCheck.before} → ${selfCheck.after}.`);
       }
     }
 
     step("adapt");
+    // Adapt is offline: warn (not truncate) when the prompt is well over the target's length,
+    // with 50% slack so borderline prompts don't get a noisy note.
     if (target.maxWords) {
       const words = prompt.split(/\s+/).filter(Boolean).length;
       if (words > target.maxWords * 1.5) {
         notes.push(`This prompt is ${words} words; ${target.label} works best under about ${target.maxWords}.`);
       }
     }
+    // Remind the person about {{PLACEHOLDERS}} they still have to fill in.
     const unfilled = prompt.match(/\{\{[A-Z0-9_ ]+\}\}/g);
     if (unfilled) notes.push(`Fill in before sending: ${[...new Set(unfilled)].join(", ")}`);
 
     step("done");
+    // Notes are de-duplicated because compose and critique often repeat the same point.
     return {
       input: trimmed,
       target: targetId,

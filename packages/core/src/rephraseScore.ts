@@ -19,11 +19,17 @@ export interface RephraseQuality {
   readingEase: { before: number; after: number };
 }
 
+/** Round to one decimal place for display. */
 const round1 = (n: number) => Math.round(n * 10) / 10;
+/** Limit `n` to the range [lo, hi]. */
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** Cosine similarity (0–1) of the lowercase word-frequency vectors of two texts. */
+/**
+ * Cosine similarity (0–1) of the lowercase word-frequency vectors of two texts.
+ * Two empty texts count as identical (1); one empty text as completely different (0).
+ */
 export function cosineSimilarity(a: string, b: string): number {
+  // Unicode-aware word tokens; a trailing apostrophe part keeps contractions like "don't" as one word.
   const counts = (t: string) => {
     const m = new Map<string, number>();
     for (const w of t.toLowerCase().match(/[\p{L}\p{N}_]+(?:['’][\p{L}]+)?/gu) ?? []) m.set(w, (m.get(w) ?? 0) + 1);
@@ -31,6 +37,7 @@ export function cosineSimilarity(a: string, b: string): number {
   };
   const va = counts(a);
   const vb = counts(b);
+  // Guard the zero-norm cases before dividing.
   if (!va.size && !vb.size) return 1;
   if (!va.size || !vb.size) return 0;
   let dot = 0;
@@ -46,6 +53,8 @@ export function cosineSimilarity(a: string, b: string): number {
  */
 export function technicalTerms(text: string): string[] {
   const terms = new Set<string>();
+  // Extract code blocks, inline code and URLs whole, then blank them out so their pieces
+  // are not counted again as separate words in the word scan below.
   let rest = text.replace(/```[\s\S]*?```/g, (block) => {
     terms.add(block);
     return " ";
@@ -75,10 +84,11 @@ export function technicalTerms(text: string): string[] {
   return [...terms];
 }
 
-/** Rough English syllable count used by the Flesch formula. */
+/** Rough English syllable count used by the Flesch formula; always at least 1. */
 function syllables(word: string): number {
   const w = word.toLowerCase().replace(/[^a-z]/g, "");
   if (w.length <= 3) return 1;
+  // Drop a silent final e/es/ed and a leading y, then count vowel groups as syllables.
   const groups = w.replace(/(?:[^laeiouy]es|[^laeiouy]ed|[^laeiouy]e)$/, "").replace(/^y/, "").match(/[aeiouy]{1,2}/g);
   return Math.max(1, groups?.length ?? 1);
 }
@@ -89,6 +99,7 @@ export function fleschReadingEase(text: string): number {
   const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]+`/g, "code");
   const words = prose.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/g) ?? [];
   if (!words.length) return 100;
+  // Sentences end at ., ! or ?, a blank line, or a list item; at least one avoids division by zero.
   const sentences = Math.max(1, prose.split(/[.!?]+(?=\s|$)|\n\s*\n|\n\s*[-*\d]/).filter((s) => /[A-Za-z]/.test(s)).length);
   const syl = words.reduce((s, w) => s + syllables(w), 0);
   return round1(206.835 - 1.015 * (words.length / sentences) - 84.6 * (syl / words.length));
@@ -99,7 +110,11 @@ export function clarityRating(readingEase: number): number {
   return round1(1 + (4 * clamp(readingEase, 0, 60)) / 60);
 }
 
-/** Score how well a rephrased text keeps the original's meaning and technical terms, and how readable it is. */
+/**
+ * Score how well a rephrased text keeps the original's meaning and technical terms, and how readable it is.
+ * Offline and linear in text length. Terms count as kept only on an exact substring match.
+ * Overall score weights: see `REPHRASE_SCORE_WEIGHTS`; clarity uses the rephrased text's rating only.
+ */
 export function scoreRephrase(original: string, rephrased: string): RephraseQuality {
   const semanticSimilarity = Math.round(cosineSimilarity(original, rephrased) * 100);
   const terms = technicalTerms(original);

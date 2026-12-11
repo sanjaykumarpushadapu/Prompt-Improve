@@ -2,11 +2,13 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { CompletionRequest, Provider } from "../types.js";
 
+/** Settings for the Claude Code CLI provider. */
 export interface ClaudeCodeOptions {
   /** Path to the `claude` executable (default: `claude` on PATH). */
   command?: string;
   /** Model alias or id, e.g. "sonnet" or "opus". Default: Claude Code's own default. */
   model?: string;
+  /** Kill the CLI and reject after this long (default 180 s). */
   timeoutMs?: number;
   /** Injected for tests. */
   spawnImpl?: typeof spawn;
@@ -21,9 +23,17 @@ export class ClaudeCodeProvider implements Provider {
   readonly name = "claude-code";
   constructor(private opts: ClaudeCodeOptions = {}) {}
 
+  /**
+   * Run one `claude -p` process per call (process start-up adds noticeable latency per call).
+   * `maxTokens`, `temperature` and `effort` are not passed to the CLI.
+   * Rejects when the CLI is missing, times out, prints non-JSON output, or reports an error.
+   */
   complete(req: CompletionRequest): Promise<string> {
     const system = req.json ? `${req.system}\n\nRespond with a single JSON object and nothing else.` : req.system;
+    // The CLI takes a single prompt on stdin, so earlier turns are flattened into one transcript.
     const prompt = req.messages.map((m) => (m.role === "user" ? m.content : `Assistant: ${m.content}`)).join("\n\n");
+    // JSON output gives a parseable envelope; tools, MCP servers and session files are disabled because
+    // this is a pure text completion and must not act on the machine.
     const args = [
       "-p",
       "--output-format", "json",
@@ -40,6 +50,7 @@ export class ClaudeCodeProvider implements Provider {
 
     const run = this.opts.spawnImpl ?? spawn;
     return new Promise((resolve, reject) => {
+      // Run from the temp dir so the CLI does not pick up project files or instructions from the server's cwd.
       const child = run(this.opts.command ?? "claude", args, { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "pipe"] });
       let out = "";
       let err = "";
@@ -61,6 +72,7 @@ export class ClaudeCodeProvider implements Provider {
       });
       child.on("close", (code) => {
         clearTimeout(timer);
+        // Non-JSON stdout means the CLI failed before answering (sign-in, crash); show stderr for diagnosis.
         let data: any;
         try {
           data = JSON.parse(out);

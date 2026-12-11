@@ -3,6 +3,7 @@ import type { RephraseChange, RephraseResult } from "../api";
 import { wordDiff, type DiffPart } from "../diff";
 import { Button, Card, Elapsed } from "./ui";
 
+/** Badge colours for each change type in the change list. */
 const TYPE_STYLE: Record<RephraseChange["type"], string> = {
   spelling: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
   grammar: "bg-sky-50 text-sky-800 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
@@ -34,16 +35,27 @@ function DiffPane({ label, parts, kind }: { label: string; parts: DiffPart[]; ki
   );
 }
 
+/**
+ * Result card for the rephrase/proofread flow: quality score with an expandable breakdown,
+ * side-by-side word diff, list of changes, and copy / reuse / reset actions.
+ * Copy state is owned by the parent; `copied` holds the key of the last copied item.
+ */
 export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset }: {
   result: RephraseResult;
   /** How long the rephrase request took, shown next to the title; null hides it. */
   elapsedMs: number | null;
+  /** Key of the most recently copied item ("rephrase-text", "rephrase-json", ...) used to show "Copied". */
   copied: string;
+  /** Copy `text` to the clipboard and remember `key` as the copied item. */
   onCopy: (text: string, key: string) => void;
+  /** Put the rephrased text back into the editor. */
   onUse: (text: string) => void;
+  /** Clear the result to start with new text. */
   onReset: () => void;
 }) {
+  // The LCS diff is O(n·m); memoize so it only reruns when the result changes, not on every toggle.
   const diff = useMemo(() => wordDiff(result.original_text, result.corrected_text), [result]);
+  // Local UI state: whether the quality breakdown panel is open.
   const [showQuality, setShowQuality] = useState(false);
   const { quality } = result;
   const { spelling_errors, grammar_issues } = result.metadata;
@@ -81,6 +93,7 @@ export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset
         </div>
       }
     >
+      {/* Quality breakdown, toggled by the "Rephrase quality" button; kept in the DOM (hidden) for aria-controls. */}
       <div id="rephrase-quality-panel" hidden={!showQuality} className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-950">
         <p className="text-zinc-700 dark:text-zinc-300">
           A quick automatic check (0–100) of how well the rephrased text keeps the original. Overall <b>{quality.score}</b> = 40% meaning + 40% technical terms + 20% clarity. A high score means close to the original and easy to read, not guaranteed perfect.
@@ -107,6 +120,7 @@ export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset
             </dd>
           </div>
         </dl>
+        {/* List terms that were not kept exactly; very long terms are truncated to 60 chars. */}
         {quality.missingTerms.length > 0 && (
           <p className="mt-3 break-words text-amber-800 dark:text-amber-300">
             Changed or missing terms: {quality.missingTerms.map((t, i) => (
@@ -115,14 +129,17 @@ export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset
           </p>
         )}
       </div>
+      {/* No edits: show the text once instead of an empty diff. Otherwise show the diff and change list. */}
       {result.original_text === result.corrected_text ? (
         <p className="whitespace-pre-wrap break-words text-sm">{result.corrected_text}</p>
       ) : (
         <>
+          {/* Side-by-side diff: two columns when wide enough, stacked otherwise. */}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
             <DiffPane label="Original" parts={diff.before} kind="removed" />
             <DiffPane label="Rephrased" parts={diff.after} kind="added" />
           </div>
+          {/* Per-change list with type badge, before → after and the model's reason. */}
           {result.changes.length > 0 && (
             <div className="mt-5">
               <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">Changes ({result.changes.length})</h3>
@@ -146,6 +163,7 @@ export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset
           )}
         </>
       )}
+      {/* Footer actions: copy JSON, send the text back to the editor, start over. */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button onClick={() => onCopy(json, "rephrase-json")}>{copied === "rephrase-json" ? "Copied" : "Copy JSON"}</Button>
         <Button variant="ghost" onClick={() => onUse(result.corrected_text)} title="Replace the text in the box above with the rephrased text">
@@ -153,7 +171,9 @@ export function RephraseCard({ result, elapsedMs, copied, onCopy, onUse, onReset
         </Button>
         <Button variant="ghost" onClick={onReset} className="ml-auto">New text</Button>
       </div>
+      {/* Screen-reader announcement for copies made from this card only. */}
       <span className="sr-only" aria-live="polite">{copied.startsWith("rephrase-") ? "Copied to clipboard" : ""}</span>
+      {/* Collapsible raw JSON view (same payload as "Copy JSON"). */}
       <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
         <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">View JSON</summary>
         <pre className="mt-3 max-h-80 overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">{json}</pre>

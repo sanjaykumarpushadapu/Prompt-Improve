@@ -1,6 +1,7 @@
 import type { AppEvent, ImproveEvent } from "../events.js";
 import type { TargetId } from "../types.js";
 
+/** Instruction version of the built-in rules; also assumed for old events that predate versioning. */
 export const BASELINE_VERSION = "v1";
 
 /** One improve request joined with everything learned about it afterwards. */
@@ -26,9 +27,14 @@ export interface HistoryRecord {
   regenerated: boolean;
 }
 
-/** Join the append-only event log into one record per improve run (latest feedback wins). */
+/**
+ * Join the append-only event log into one record per improve run (latest feedback wins).
+ * Feedback for unknown ids (e.g. a pruned log) is ignored; rephrase events are not included.
+ * @returns Records sorted oldest first.
+ */
 export function buildHistory(events: AppEvent[]): HistoryRecord[] {
   const byId = new Map<string, HistoryRecord>();
+  // Pass 1: one record per improve run. Done first so feedback is matched regardless of order.
   for (const e of events) {
     if (e.type !== "improve") continue;
     const r = e as ImproveEvent;
@@ -37,12 +43,14 @@ export function buildHistory(events: AppEvent[]): HistoryRecord[] {
       taskType: r.taskType, instructionVersion: r.instructionVersion ?? BASELINE_VERSION, accepted: false, regenerated: false,
     });
   }
+  // Pass 2: fold feedback and scores into their run, in log order so later events overwrite earlier ones.
   for (const e of events) {
     const rec = byId.get(e.id);
     if (!rec) continue;
     if (e.type === "score") rec.rubric = { mean: e.mean, total: e.total, comment: e.comment };
     else if (e.type === "rating") { rec.rating = e.value; rec.ratingNote = e.note; }
     else if (e.type === "copy") {
+      // An unedited copy marks acceptance; an edited copy keeps the person's latest text.
       if (!e.edited) rec.accepted = true;
       else if (e.copied) { rec.editedText = e.copied; rec.editRatio = e.editRatio; }
     } else if (e.type === "regenerate") rec.regenerated = true;
@@ -68,7 +76,7 @@ export function isHeldOut(id: string, every = 5): boolean {
   return hash(id) % every === 0;
 }
 
-/** Best text for a record: the person's own edit beats the tool's output. */
+/** Best text for a record: the person's own edit beats the tool's output, unless it is a tiny (<2%) tweak. */
 export function goldText(r: HistoryRecord): string {
   return r.editedText && (r.editRatio ?? 0) >= 0.02 ? r.editedText : r.improved;
 }

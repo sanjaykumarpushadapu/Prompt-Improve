@@ -1,3 +1,7 @@
+/**
+ * Public API of `@prompt-improver/core`, consumed by the server and scripts from the built `dist/`.
+ * Target profiles, templates and principles are exported selectively to keep internal helpers private.
+ */
 export * from "./types.js";
 export * from "./engine.js";
 export * from "./score.js";

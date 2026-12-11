@@ -1,7 +1,9 @@
 import { useTheme } from "../theme/ThemeProvider";
 
+/** Round header button that switches between light and dark themes; the icon shows the theme you would switch to. */
 export function ThemeToggle() {
   const { theme, toggle } = useTheme();
+  // Label the action, not the current state, for screen readers and the tooltip.
   const next = theme === "dark" ? "light" : "dark";
   return (
     <button
@@ -11,6 +13,7 @@ export function ThemeToggle() {
       title={`Switch to ${next} theme`}
       className="inline-flex size-10 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 shadow-card transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
     >
+      {/* Sun icon in dark mode (go light), moon icon in light mode (go dark). */}
       {theme === "dark" ? (
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
           <circle cx="12" cy="12" r="4" />

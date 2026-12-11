@@ -24,6 +24,7 @@
 }
 
 @layer base {
+  /* Typography defaults shared by both themes; override in .dark only if a theme needs different type. */
   :root {
     --app-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --app-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -32,6 +33,7 @@
     --app-font-style: normal;
   }
 
+  /* Page background/text for both themes; Inter is optional and falls back to system fonts. */
   html {
     @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
     font-family: var(--app-font-sans);
@@ -40,6 +42,7 @@
     font-style: var(--app-font-style);
   }
 
+  /* Code-like elements use the mono stack; selection uses the accent colour. */
   code, kbd, samp, pre {
     @apply font-mono;
   }
@@ -48,6 +51,7 @@
   }
 }
 
+/* Respect the OS reduced-motion setting by making animations and transitions effectively instant. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

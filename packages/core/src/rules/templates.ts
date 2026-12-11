@@ -1,5 +1,6 @@
 import type { TaskType } from "../types.js";
 
+/** Per-task-type shape of the final prompt, used by the analyze and compose system prompts. */
 export interface TaskTemplate {
   label: string;
   /** Sections the final prompt should contain, in order. */
@@ -10,6 +11,11 @@ export interface TaskTemplate {
   typicalGaps: string[];
 }
 
+/**
+ * One template per task type. Plain data: edit wording here rather than in engine code (and run the eval
+ * before and after, since this text is sent to the model). The keys double as the list of valid task
+ * types offered to the analyze step; "general" is the fallback for unknown types.
+ */
 export const TEMPLATES: Record<TaskType, TaskTemplate> = {
   coding: {
     label: "Write or change code",

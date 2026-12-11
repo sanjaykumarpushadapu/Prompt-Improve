@@ -1,5 +1,6 @@
 import type { TargetId } from "../types.js";
 
+/** How the final prompt is shaped for one target tool (structure, style rules, optional length limit). */
 export interface TargetProfile {
   id: TargetId;
   label: string;
@@ -11,6 +12,11 @@ export interface TargetProfile {
   maxWords?: number;
 }
 
+/**
+ * Profiles for every supported target tool, keyed by id. Plain data read by the compose/critique prompts
+ * and the self-check `check_target` tool. Targets with `maxWords` (chat-style tools and small local models)
+ * get a length warning in the adapt step; agents and general chat tools have no limit.
+ */
 export const TARGETS: Record<TargetId, TargetProfile> = {
   claude: {
     id: "claude",
@@ -94,8 +100,13 @@ export const TARGETS: Record<TargetId, TargetProfile> = {
   },
 };
 
+/** All target ids, in profile order (for validation and UI lists). */
 export const TARGET_IDS = Object.keys(TARGETS) as TargetId[];
 
+/**
+ * Type guard for untrusted input such as request bodies. Checks the id list rather than `value in TARGETS`
+ * so inherited object keys like "toString" are rejected.
+ */
 export function isTargetId(value: string): value is TargetId {
   return (TARGET_IDS as string[]).includes(value);
 }

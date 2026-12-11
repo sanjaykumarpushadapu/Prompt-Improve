@@ -1,6 +1,7 @@
 import type { CompletionRequest, Provider } from "../types.js";
 import { postJson } from "./http.js";
 
+/** Settings for the Anthropic Messages API provider. `fetchImpl` is injected by tests. */
 export interface AnthropicOptions {
   apiKey: string;
   model?: string;
@@ -8,15 +9,22 @@ export interface AnthropicOptions {
   fetchImpl?: typeof fetch;
 }
 
+/** Model used when neither the config nor PROMPT_MODEL names one. */
 export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
 
+/**
+ * Calls the Anthropic Messages API over plain `fetch` (no SDK). Ignores `req.effort`.
+ * @throws Error from the constructor when no API key is given, so misconfiguration fails at startup.
+ */
 export class AnthropicProvider implements Provider {
   readonly name = "anthropic";
   constructor(private opts: AnthropicOptions) {
     if (!opts.apiKey) throw new Error("Missing ANTHROPIC_API_KEY");
   }
 
+  /** Send one completion request and return the concatenated text blocks (empty string if there are none). */
   async complete(req: CompletionRequest): Promise<string> {
+    // The Messages API has no JSON response mode, so JSON requests get an extra system instruction instead.
     const body: Record<string, unknown> = {
       model: this.opts.model ?? DEFAULT_ANTHROPIC_MODEL,
       max_tokens: req.maxTokens ?? 4096,
@@ -30,6 +38,7 @@ export class AnthropicProvider implements Provider {
       { "x-api-key": this.opts.apiKey, "anthropic-version": "2023-06-01" },
       this.opts.fetchImpl,
     );
+    // Keep only text blocks; other content block types carry no answer text.
     return (data.content ?? [])
       .filter((b: any) => b.type === "text")
       .map((b: any) => b.text)
