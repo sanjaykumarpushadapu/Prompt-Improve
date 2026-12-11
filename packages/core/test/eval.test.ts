@@ -19,10 +19,10 @@ test("judgePrompt clamps scores and computes a 0-100 total", async () => {
 
 test("runEval records failures and summarizes", async () => {
   const analysis = '{"taskType":"paper-summary","goal":"g","questions":[]}';
-  const engine = new ScriptedProvider([analysis, "<prompt>P1</prompt>", "<prompt>P1b</prompt>", "not json"]);
+  const engine = new ScriptedProvider([analysis, "<prompt>P1</prompt>", "not json"]);
   const judge = new ScriptedProvider(['{"scores":{"intent":5,"completeness":5,"target_fit":5,"faithful":5,"usable":5}}']);
   const results = await runEval(engine, judge, [c, { ...c, id: "c2" }], { concurrency: 1 });
-  assert.equal(results[0].prompt, "P1b");
+  assert.equal(results[0].prompt, "P1");
   assert.equal(results[0].judgement?.total, 100);
   assert.match(results[1].error ?? "", /JSON/);
   const s = summarizeEval(results);

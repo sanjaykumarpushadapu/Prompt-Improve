@@ -1,4 +1,4 @@
-import type { Provider } from "../types.js";
+import { REASONING_EFFORTS, type Provider, type ReasoningEffort } from "../types.js";
 import { AnthropicProvider } from "./anthropic.js";
 import { ClaudeCodeProvider } from "./claude-code.js";
 import { GitHubCopilotProvider } from "./github-copilot.js";
@@ -18,11 +18,12 @@ export interface ProviderConfig {
   model?: string;
   baseUrl?: string;
   apiKey?: string;
+  reasoningEffort?: ReasoningEffort;
 }
 
 /**
  * Build a provider from explicit config, falling back to environment variables:
- * PROMPT_PROVIDER, PROMPT_MODEL, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENAI_BASE_URL,
+ * PROMPT_PROVIDER, PROMPT_MODEL, PROMPT_REASONING_EFFORT, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENAI_BASE_URL,
  * OLLAMA_HOST, CLAUDE_CODE_PATH, COPILOT_CLI_PATH.
  * With no provider named, picks Anthropic if its key is set, then OpenAI, then Ollama.
  */
@@ -34,13 +35,18 @@ export function createProvider(cfg: ProviderConfig = {}, rawEnv: Record<string, 
     env("PROMPT_PROVIDER") ??
     (env("ANTHROPIC_API_KEY") ? "anthropic" : env("OPENAI_API_KEY") ? "openai" : "ollama")) as ProviderName;
   const model = v(cfg.model) ?? env("PROMPT_MODEL");
+  const effort = v(cfg.reasoningEffort) ?? env("PROMPT_REASONING_EFFORT");
+  if (effort && !(REASONING_EFFORTS as readonly string[]).includes(effort)) {
+    throw new Error(`Unknown PROMPT_REASONING_EFFORT "${effort}". Use one of: ${REASONING_EFFORTS.join(", ")}.`);
+  }
+  const reasoningEffort = effort as ReasoningEffort | undefined;
   switch (name) {
     case "anthropic":
       return new AnthropicProvider({ apiKey: v(cfg.apiKey) ?? env("ANTHROPIC_API_KEY") ?? "", model, baseUrl: v(cfg.baseUrl) });
     case "claude-code":
       return new ClaudeCodeProvider({ model, command: env("CLAUDE_CODE_PATH") });
     case "github-copilot":
-      return new GitHubCopilotProvider({ model, command: env("COPILOT_CLI_PATH") });
+      return new GitHubCopilotProvider({ model, reasoningEffort, command: env("COPILOT_CLI_PATH") });
     case "openai":
       return new OpenAIProvider({ apiKey: v(cfg.apiKey) ?? env("OPENAI_API_KEY") ?? "", model, baseUrl: v(cfg.baseUrl) ?? env("OPENAI_BASE_URL") });
     case "ollama":

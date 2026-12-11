@@ -47,6 +47,7 @@ Most setups need only the first two or three settings; the rest are optional and
 | --- | --- |
 | `PROMPT_PROVIDER` | Engine that writes prompts: `claude-code`, `github-copilot`, `anthropic`, `openai` or `ollama`. Empty = auto-pick by which key is set (anthropic, then openai, then ollama). Also sets the prompt format: `ollama` → local model, `anthropic` → Claude, `openai` → ChatGPT, `claude-code` → Claude Code, `github-copilot` → GitHub Copilot |
 | `PROMPT_MODEL` | Model id. Empty = default: `qwen3:8b` (ollama), `claude-sonnet-5-5` (anthropic), `gpt-5` (openai), the CLI's default (claude-code, github-copilot) |
+| `PROMPT_REASONING_EFFORT` | `github-copilot` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Lower is faster. Needs `PROMPT_MODEL` set, because the CLI rejects it with its `auto` model. Empty = the model's default. The analyze step always uses `low` |
 | `ANTHROPIC_API_KEY` | Claude API key |
 | `OPENAI_API_KEY` | OpenAI API key |
 | `OLLAMA_HOST` | Ollama address, default `http://localhost:11434` (Docker always uses `http://host.docker.internal:11434`) |
@@ -68,7 +69,7 @@ which uses the Claude plan you are signed in with. Usage counts against your pla
 2. Run `claude` once in a terminal and sign in with your Claude account
 3. `npm run dev`
 
-Each prompt makes 2–3 calls, so expect roughly 10–30 seconds per prompt.
+Each prompt makes 2 calls (analyze, then compose), so expect roughly 10–20 seconds per prompt.
 
 ### Use your GitHub Copilot plan (no API key)
 
@@ -84,16 +85,45 @@ The CLI can also keep local session history.
 The engine model (who writes the prompt) and the target tool (where you paste it) are separate choices.
 You can use GitHub Copilot as either. Microsoft 365 Copilot is a target only.
 
+Each Copilot CLI call has about 5–6 seconds of startup overhead. For faster prompts, set `PROMPT_MODEL` (for example
+`gpt-6-luna`) and `PROMPT_REASONING_EFFORT=low`; on a sample request this cut a run from about 38 to 29 seconds.
+
 ## How it works
 
 ```
-your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─► Critique & refine ─► [Self-check loop] ─► Adapt to target ─► prompt
+your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose & self-review ─► [Self-check loop] ─► Adapt to target ─► prompt
 ```
 
+Compose writes the prompt and reviews it against the rules in the same model call (vague verbs, output format,
+success criteria, invented facts, fit for the target), so each prompt needs only two model calls.
+
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
-- `apps/server` – small Node API (`/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
+- `apps/server` – small Node API (`/api/agent`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
 - `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`; recent prompts and usage stats are in a keyboard-accessible disclosure aligned to the right edge of the app
 - `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
+
+### Use Prompt Improver as an agent
+
+The same prompt engine can run through the web app, be embedded as the `@prompt-improver/core` library, or be called by another agent over HTTP with JSON. The HTTP tool contract is discoverable at `GET /api/agent`; it describes the available tools, input schemas and response envelope. It is a small REST tool interface, not an MCP server; an MCP-capable host can expose these endpoints through its own adapter.
+
+Available tools:
+
+- `POST /api/agent/improve` – create a target-specific prompt. Set `selfCheck: true` to run bounded quality checks and revisions. The `target` is independent of the model provider.
+- `POST /api/agent/rephrase` – correct or rephrase text.
+- `POST /api/agent/score` – score prompt quality offline.
+
+Tool responses use `status: "completed"`, `"needs_input"` or `"failed"`. To let the agent ask for clarification, call improve with `clarify: "ask"`. If it returns `needs_input`, collect answers and send a second request with the returned `analysis` and an `answers` object keyed by question ID. Use `clarify: "use_defaults"` to proceed immediately with defaults (the default behaviour), or `"never"` to skip questions.
+
+```json
+{
+  "input": "Review this API design and identify the biggest risks",
+  "target": "codex",
+  "clarify": "use_defaults",
+  "selfCheck": true
+}
+```
+
+By default the API binds to `127.0.0.1`, so it is available only on the local machine. Set `HOST` to allow a trusted agent on another machine to connect; this API does not provide authentication, so do not expose it to an untrusted network. No provider credentials are included in tool requests or responses.
 
 ### Self-check loop (optional, ReAct)
 

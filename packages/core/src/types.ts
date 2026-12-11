@@ -26,6 +26,10 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Reasoning effort levels a provider may support (Copilot CLI `--reasoning-effort`). */
+export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export interface CompletionRequest {
   system: string;
   messages: ChatMessage[];
@@ -33,6 +37,8 @@ export interface CompletionRequest {
   json?: boolean;
   maxTokens?: number;
   temperature?: number;
+  /** Reasoning effort for this call; overrides the provider default. Providers without support ignore it. */
+  effort?: ReasoningEffort;
 }
 
 /** A model backend that powers the engine (Claude, OpenAI, Ollama, ...). */
@@ -86,8 +92,6 @@ export interface ImproveOptions {
    * Missing or empty answers fall back to each question's default.
    */
   askQuestions?: (questions: ClarifyingQuestion[], analysis: Analysis) => Promise<Record<string, string>>;
-  /** Skip the critique/refine pass (faster, one less model call). */
-  skipCritique?: boolean;
   /** Optional extra context such as page text or a code snippet. */
   context?: string;
   onStep?: (step: PipelineStep, detail?: string) => void;
@@ -96,7 +100,7 @@ export interface ImproveOptions {
   /** Answers to the analysis questions, keyed by question id (used with `analysis`). */
   answers?: Record<string, string>;
   /**
-   * After compose and critique, run a ReAct self-check loop: the model checks the draft with
+   * After compose, run a ReAct self-check loop: the model checks the draft with
    * offline tools (quality score, target fit, placeholders), revises, and re-checks.
    */
   selfCheck?: boolean | SelfCheckSettings;
@@ -121,7 +125,7 @@ export interface SelfCheckSettings {
   maxRevisions?: number;
 }
 
-export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "self-check" | "adapt" | "done";
+export type PipelineStep = "analyze" | "clarify" | "compose" | "self-check" | "adapt" | "done";
 
 export interface ImproveResult {
   input: string;

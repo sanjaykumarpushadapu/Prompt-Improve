@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStd
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CompletionRequest, Provider } from "../types.js";
+import type { CompletionRequest, Provider, ReasoningEffort } from "../types.js";
 
 const CLI_UNAVAILABLE = "GitHub Copilot CLI is not installed or not on PATH. Install it or set COPILOT_CLI_PATH to the native executable.";
 
@@ -10,6 +10,8 @@ export interface GitHubCopilotOptions {
   /** Path to the native Copilot CLI executable (default: `copilot` on PATH). */
   command?: string;
   model?: string;
+  /** Default reasoning effort for every call (PROMPT_REASONING_EFFORT). Used only when `model` is set. */
+  reasoningEffort?: ReasoningEffort;
   timeoutMs?: number;
   /** Injected for tests. */
   spawnImpl?: (command: string, args: string[], options: SpawnOptionsWithoutStdio) => ChildProcessWithoutNullStreams;
@@ -39,7 +41,12 @@ export class GitHubCopilotProvider implements Provider {
       // An empty allowlist flag is treated as unrestricted by the CLI.
       "--available-tools=__prompt_improver_no_tools__",
     ];
-    if (this.opts.model) args.push(`--model=${this.opts.model}`);
+    if (this.opts.model) {
+      args.push(`--model=${this.opts.model}`);
+      // The CLI rejects an effort level when it picks the model itself ("auto"), so it needs an explicit model.
+      const effort = req.effort ?? this.opts.reasoningEffort;
+      if (effort) args.push(`--reasoning-effort=${effort}`);
+    }
 
     // Keep platform and sign-in settings, not the web server's model keys or token overrides.
     const env: NodeJS.ProcessEnv = {};

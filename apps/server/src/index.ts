@@ -20,6 +20,8 @@ import {
   scorePrompt,
   scoreRephrase,
   summarize,
+  isTargetId,
+  normalizeAnalysis,
   type FeedbackEvent,
   type Analysis,
   type Mode,
@@ -60,6 +62,102 @@ const PROVIDER_TARGETS: Record<string, TargetId> = {
   "github-copilot": "github-copilot",
 };
 
+const AGENT_MANIFEST = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  protocolVersion: "1.0",
+  name: "Prompt Improver",
+  description: "Improves prompts and text, scores prompt quality, and can self-check bounded revisions.",
+  autonomy: "bounded",
+  $defs: {
+    toolResponse: {
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            status: { const: "completed" },
+            runId: { type: "string" },
+            result: { type: "object" },
+          },
+          required: ["status", "result"],
+        },
+        {
+          type: "object",
+          properties: {
+            status: { const: "needs_input" },
+            analysis: { type: "object" },
+            questions: { type: "array", items: { type: "object" } },
+          },
+          required: ["status", "analysis", "questions"],
+        },
+        {
+          type: "object",
+          properties: {
+            status: { const: "failed" },
+            error: {
+              type: "object",
+              properties: { code: { type: "string" }, message: { type: "string" } },
+              required: ["code", "message"],
+            },
+          },
+          required: ["status", "error"],
+        },
+      ],
+    },
+  },
+  tools: [
+    {
+      name: "improve_prompt",
+      method: "POST",
+      endpoint: "/api/agent/improve",
+      inputSchema: {
+        type: "object",
+        properties: {
+          input: { type: "string", description: "The rough request to turn into a prompt." },
+          target: { type: "string", enum: TARGET_IDS },
+          mode: { type: "string", enum: ["quick", "guided", "expert"] },
+          clarify: { type: "string", enum: ["ask", "use_defaults", "never"], default: "use_defaults" },
+          context: { type: "string" },
+          answers: { type: "object", additionalProperties: { type: "string" } },
+          selfCheck: { type: "boolean", default: false },
+        },
+        required: ["input"],
+      },
+      outputSchema: { $ref: "#/$defs/toolResponse" },
+    },
+    {
+      name: "rephrase_text",
+      method: "POST",
+      endpoint: "/api/agent/rephrase",
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string" },
+          rephrase: { type: "boolean", default: true },
+        },
+        required: ["text"],
+      },
+      outputSchema: { $ref: "#/$defs/toolResponse" },
+    },
+    {
+      name: "score_prompt",
+      method: "POST",
+      endpoint: "/api/agent/score",
+      inputSchema: {
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["text"],
+      },
+      outputSchema: { $ref: "#/$defs/toolResponse" },
+    },
+  ],
+} as const;
+
+const AGENT_ROUTE_ALIASES: Record<string, string> = {
+  "/api/agent/improve": "/api/improve",
+  "/api/agent/rephrase": "/api/proofread",
+  "/api/agent/score": "/api/score",
+};
+
 /** Creates the configured provider and engine, and resolves the target format from the provider. */
 function engineFor() {
   const provider = createProvider();
@@ -88,8 +186,13 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse) {
 }
 
 const server = createServer(async (req, res) => {
+  const path = new URL(req.url ?? "/", "http://x").pathname;
+  const agentRoute = path === "/api/agent" || path.startsWith("/api/agent/");
+  const apiPath = AGENT_ROUTE_ALIASES[path] ?? path;
   try {
-    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (req.method === "GET" && path === "/api/agent") {
+      return send(res, 200, AGENT_MANIFEST);
+    }
     if (req.method === "GET" && path === "/api/config") {
       let provider = process.env.PROMPT_PROVIDER || "ollama";
       let setupError: string | null = null;
@@ -120,36 +223,81 @@ const server = createServer(async (req, res) => {
         targets: TARGET_IDS.map((id) => ({ id, label: TARGETS[id].label })),
       });
     }
-    if (req.method === "POST" && path === "/api/score") {
+    if (req.method === "POST" && apiPath === "/api/score") {
       const body = await readBody(req);
-      return send(res, 200, scorePrompt(String(body.text ?? "")));
+      if (agentRoute && typeof body.text !== "string") {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "text must be a string." } });
+      }
+      const result = scorePrompt(String(body.text ?? ""));
+      return send(res, 200, agentRoute ? { status: "completed", result } : result);
     }
-    if (req.method === "POST" && path === "/api/analyze") {
+    if (req.method === "POST" && apiPath === "/api/analyze") {
       const body = await readBody(req);
       const mode = (body.mode ?? "guided") as Mode;
       const { engine } = engineFor();
       const analysis = await engine.analyze(String(body.input ?? ""), mode === "quick" ? 0 : 3, body.context || undefined);
       return send(res, 200, { analysis });
     }
-    if (req.method === "POST" && path === "/api/improve") {
+    if (req.method === "POST" && apiPath === "/api/improve") {
       const body = await readBody(req);
-      const { provider, engine, target } = engineFor();
       const started = Date.now();
-      const mode = (body.mode ?? "guided") as Mode;
+      const clarification = body.clarify ?? "use_defaults";
+      if (agentRoute && !["ask", "use_defaults", "never"].includes(clarification)) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "clarify must be ask, use_defaults, or never." } });
+      }
+      const requestedMode = body.mode ?? "guided";
+      if (agentRoute && !["quick", "guided", "expert"].includes(requestedMode)) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "mode must be quick, guided, or expert." } });
+      }
+      const mode = (agentRoute && clarification === "never" ? "quick" : requestedMode) as Mode;
+      if (agentRoute && body.target !== undefined && (typeof body.target !== "string" || !isTargetId(body.target))) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "target is not a supported target id." } });
+      }
+      if (agentRoute && body.context !== undefined && typeof body.context !== "string") {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "context must be a string." } });
+      }
+      if (agentRoute && body.analysis !== undefined &&
+        (!body.analysis || typeof body.analysis !== "object" || Array.isArray(body.analysis))) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "analysis must be an analysis object." } });
+      }
+      if (agentRoute && body.answers !== undefined &&
+        (!body.answers || typeof body.answers !== "object" || Array.isArray(body.answers) ||
+          Object.values(body.answers).some((answer) => typeof answer !== "string"))) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "answers must map question ids to strings." } });
+      }
+      if (agentRoute && body.selfCheck !== undefined && typeof body.selfCheck !== "boolean") {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "selfCheck must be a boolean." } });
+      }
+      if (agentRoute && (typeof body.input !== "string" || !body.input.trim())) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "input must be a non-empty string." } });
+      }
+      const input = String(body.input ?? "");
+      const { provider, engine, target: providerTarget } = engineFor();
+      const selectedTarget = agentRoute && typeof body.target === "string" && isTargetId(body.target) ? body.target : providerTarget;
+      let analysis = body.analysis as Analysis | undefined;
+      const answers = body.answers as Record<string, string> | undefined;
+      if (agentRoute && clarification === "ask") {
+        analysis = analysis
+          ? normalizeAnalysis(analysis, mode === "quick" ? 0 : 3)
+          : await engine.analyze(input, mode === "quick" ? 0 : 3, body.context || undefined);
+        const hasAnswers = answers && Object.values(answers).some((answer) => answer.trim().length > 0);
+        if (analysis.questions.length > 0 && !hasAnswers) {
+          return send(res, 200, { status: "needs_input", analysis, questions: analysis.questions });
+        }
+      }
       // Learned state: the active instruction version and few-shot examples from past runs.
       // A broken history or instruction file must never block improving a prompt.
       const version = await instructions.active().catch((e) => { console.error("Could not read instructions:", e.message); return null; });
       const history = await events.readAll().then(buildHistory).catch(() => []);
-      const input = String(body.input ?? "");
       const result = await engine.improve(input, {
-        target,
+        target: selectedTarget,
         mode,
         context: body.context || undefined,
-        analysis: body.analysis as Analysis | undefined,
-        answers: body.answers ?? undefined,
+        analysis,
+        answers,
         selfCheck: body.selfCheck === true,
         guidance: version?.guidance || undefined,
-        examples: (a) => selectExamples(history, { target, taskType: a.taskType, input }),
+        examples: (a) => selectExamples(history, { target: selectedTarget, taskType: a.taskType, input }),
       });
       const id = randomUUID();
       // Logging must never break the main flow.
@@ -173,10 +321,15 @@ const server = createServer(async (req, res) => {
           .catch((e) => console.error("Rubric scoring failed:", e.message));
       }
       const { examples: _examples, ...publicResult } = result;
-      return send(res, 200, { ...publicResult, id });
+      return send(res, 200, agentRoute
+        ? { status: "completed", runId: id, result: publicResult }
+        : { ...publicResult, id });
     }
-    if (req.method === "POST" && path === "/api/proofread") {
+    if (req.method === "POST" && apiPath === "/api/proofread") {
       const body = await readBody(req);
+      if (agentRoute && (typeof body.text !== "string" || (body.rephrase !== undefined && typeof body.rephrase !== "boolean"))) {
+        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "text must be a string and rephrase must be a boolean." } });
+      }
       const provider = createProvider();
       const started = Date.now();
       const rephrase = body.rephrase === true;
@@ -191,9 +344,12 @@ const server = createServer(async (req, res) => {
           ms: Date.now() - started,
         })
         .catch((e) => console.error("Could not write event log:", e.message));
-      return send(res, 200, { ...result, id, quality: scoreRephrase(result.original_text, result.corrected_text) });
+      const response = { ...result, quality: scoreRephrase(result.original_text, result.corrected_text) };
+      return send(res, 200, agentRoute
+        ? { status: "completed", runId: id, result: response }
+        : { ...response, id });
     }
-    if (req.method === "POST" && path === "/api/feedback") {
+    if (req.method === "POST" && apiPath === "/api/feedback") {
       const body = await readBody(req);
       const id = String(body.id ?? "");
       if (!id) return send(res, 400, { error: "Missing id" });
@@ -218,17 +374,22 @@ const server = createServer(async (req, res) => {
       await events.append(event);
       return send(res, 200, { ok: true });
     }
-    if (req.method === "GET" && path === "/api/stats") {
+    if (req.method === "GET" && apiPath === "/api/stats") {
       return send(res, 200, { file: events.file, ...summarize(await events.readAll()) });
     }
-    if (req.method === "GET" && path === "/api/metrics") {
+    if (req.method === "GET" && apiPath === "/api/metrics") {
       return send(res, 200, computeMetrics(await events.readAll(), await instructions.load()));
     }
-    if (path.startsWith("/api/")) return send(res, 404, { error: "Not found" });
+    if (apiPath.startsWith("/api/")) return send(res, 404, agentRoute
+      ? { status: "failed", error: { code: "not_found", message: "Tool or endpoint not found." } }
+      : { error: "Not found" });
     if (req.method === "GET") return serveStatic(req, res);
     send(res, 405, { error: "Method not allowed" });
   } catch (err: any) {
-    send(res, err?.status ?? 500, { error: err?.message ?? String(err) });
+    const message = err?.message ?? String(err);
+    send(res, err?.status ?? 500, agentRoute
+      ? { status: "failed", error: { code: "request_failed", message } }
+      : { error: message });
   }
 });
 

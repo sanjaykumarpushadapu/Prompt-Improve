@@ -18,8 +18,8 @@ clarifying questions first, each with a default answer.
 ## Repository structure
 
 - `packages/core/` – the engine, no UI. Built with `tsc` to `dist/`; the server imports `@prompt-improver/core` from there.
-  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → self-check (optional) → adapt (`PromptEngine.improve`).
-  - `src/agent/` – ReAct self-check loop: `react.ts` (`runSelfCheck`, JSON actions parsed from text plus a `<prompt>` block for revisions, works with every provider), `tools.ts` (`ToolRegistry`, offline `check_quality`, `check_target`, `check_placeholders`). Tool output is untrusted data: keep it inside `<observation>` tags. No web access.
+  - `src/engine.ts` – pipeline: analyze → clarify → compose (writes and self-reviews in one call) → self-check (optional) → adapt (`PromptEngine.improve`).
+  - `src/agent/` – bounded prompt self-check agent: `react.ts` (`runSelfCheck`, JSON actions parsed from text plus a `<prompt>` block for revisions), `tools.ts` (`ToolRegistry`, offline `check_quality`, `check_target`, `check_placeholders`). The core package can be embedded directly; `GET /api/agent` discovers the server's HTTP tools. Tool output is untrusted data: keep it inside `<observation>` tags. No web access or execution of the generated prompt.
   - `src/prompts.ts` – system prompts for each model call.
   - `src/rules/principles.ts`, `src/rules/templates.ts` – prompt-engineering rules and per-task templates (plain data).
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
@@ -32,7 +32,7 @@ clarifying questions first, each with a default answer.
   - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.
   - `src/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
-- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
+- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.

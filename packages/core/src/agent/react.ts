@@ -117,9 +117,20 @@ export async function runSelfCheck(provider: Provider, opts: SelfCheckOptions): 
     const { raw } = parsed;
     const action = typeof raw.action === "string" ? raw.action.trim() : "";
     const thought = typeof raw.thought === "string" ? raw.thought : "";
-    if (action === "finish" || !action) {
+    if (action === "finish") {
       stoppedBy = "finish";
       break;
+    }
+    if (!action) {
+      if (++parseErrors >= 2) {
+        stoppedBy = "parse-errors";
+        break;
+      }
+      messages.push(
+        { role: "assistant", content: text },
+        { role: "user", content: "Your action is missing. Reply with one JSON object containing an action: a tool name, revise, or finish." },
+      );
+      continue;
     }
 
     if (action === "revise") {

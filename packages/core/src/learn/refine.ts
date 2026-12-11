@@ -129,7 +129,7 @@ export async function compareOnHeldOut(
         const analysis = await engine.analyze(item.input, 0);
         const examples = opts.history ? selectExamples(opts.history, { target: item.target, taskType: analysis.taskType, input: item.input }) : [];
         const run = async (v: InstructionVersion) => {
-          const out = await engine.improve(item.input, { target: item.target, mode: "quick", skipCritique: true, analysis, guidance: v.guidance, examples });
+          const out = await engine.improve(item.input, { target: item.target, mode: "quick", analysis, guidance: v.guidance, examples });
           return (await scoreWithRubric(judge, { input: item.input, target: item.target, prompt: out.prompt })).mean;
         };
         results[i] = { id: item.id, a: await run(a), b: await run(b) };

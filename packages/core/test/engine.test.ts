@@ -26,7 +26,7 @@ You are a research engineer. <document>{{PASTE_PAPER_HERE}}</document>
 - Put the paper before the question
 </notes>`;
 
-const critiqued = `<prompt>
+const reviewed = `<prompt>
 You are a senior research engineer.
 <document>{{PASTE_PAPER_HERE}}</document>
 <task>Summarize the paper and judge whether its method fits my RAG chatbot project.</task>
@@ -36,8 +36,8 @@ You are a senior research engineer.
 - Added an output format
 </notes>`;
 
-test("guided mode asks questions, composes, critiques", async () => {
-  const provider = new ScriptedProvider([analysisJson, composed, critiqued]);
+test("guided mode asks questions, then writes and reviews the prompt in one call", async () => {
+  const provider = new ScriptedProvider([analysisJson, reviewed]);
   const engine = new PromptEngine(provider);
   const steps: string[] = [];
   let asked = 0;
@@ -52,19 +52,22 @@ test("guided mode asks questions, composes, critiques", async () => {
 
   assert.equal(asked, 2);
   assert.deepEqual(result.answers, { q1: "{{PASTE_PAPER_HERE}}", q2: "a RAG chatbot" });
-  assert.equal(provider.calls.length, 3);
+  assert.equal(provider.calls.length, 2);
   assert.ok(provider.calls[0].json, "analysis asks for JSON");
+  assert.equal(provider.calls[0].effort, "low", "analysis is simple classification, so it asks for low effort");
+  assert.equal(provider.calls[1].effort, undefined, "compose keeps the configured effort");
   assert.match(provider.calls[1].messages[0].content, /a RAG chatbot/);
   assert.match(provider.calls[1].system, /XML tags/);
   assert.match(provider.calls[1].system, /step-by-step reasoning/);
+  assert.match(provider.calls[1].system, /review your draft/i);
   assert.match(result.prompt, /output_format/);
   assert.ok(result.notes.includes("Added an output format"));
   assert.ok(result.notes.some((n) => n.includes("{{PASTE_PAPER_HERE}}")));
-  assert.deepEqual(steps, ["analyze", "clarify", "compose", "critique", "adapt", "done"]);
+  assert.deepEqual(steps, ["analyze", "clarify", "compose", "adapt", "done"]);
   assert.ok(result.after.score > result.before.score);
 });
 
-test("quick mode asks nothing and skips critique", async () => {
+test("quick mode asks nothing and makes one compose call", async () => {
   const provider = new ScriptedProvider([JSON.stringify({ taskType: "coding", goal: "x", questions: [{ id: "q1", question: "?", defaultAnswer: "d" }] }), composed]);
   const engine = new PromptEngine(provider);
   let asked = false;
@@ -113,7 +116,7 @@ test("reuses a given analysis and answers (web two-step flow)", async () => {
   const provider = new ScriptedProvider([composed]);
   const engine = new PromptEngine(provider);
   const analysis = JSON.parse(analysisJson);
-  const result = await engine.improve("summarize this paper", { analysis, answers: { q2: "a RAG chatbot" }, skipCritique: true });
+  const result = await engine.improve("summarize this paper", { analysis, answers: { q2: "a RAG chatbot" } });
   assert.equal(provider.calls.length, 1);
   assert.deepEqual(result.answers, { q1: "{{PASTE_PAPER_HERE}}", q2: "a RAG chatbot" });
   assert.match(provider.calls[0].messages[0].content, /a RAG chatbot/);

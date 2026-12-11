@@ -96,6 +96,20 @@ test("self-check: finishing at once keeps the draft", async () => {
   assert.equal(r.trace.length, 0);
 });
 
+test("self-check: a missing action is retried instead of treated as finish", async () => {
+  const recovered = await runSelfCheck(new ScriptedProvider([j({ thought: "checking" }), finish]), {
+    request: "x", draft: STRONG, target: TARGETS.claude,
+  });
+  assert.equal(recovered.stoppedBy, "finish");
+  assert.match(recovered.prompt, /Summarize the paper/);
+
+  const failed = await runSelfCheck(new ScriptedProvider([j({}), j({})]), {
+    request: "x", draft: STRONG, target: TARGETS.claude,
+  });
+  assert.equal(failed.stoppedBy, "parse-errors");
+  assert.equal(failed.prompt, STRONG);
+});
+
 test("self-check: the same check twice with no revision in between stops the loop", async () => {
   const r = await runSelfCheck(new ScriptedProvider([call("check_quality"), call("check_quality")]), { request: "x", draft: WEAK, target: TARGETS.claude });
   assert.equal(r.stoppedBy, "repeat");
@@ -153,11 +167,11 @@ test("self-check: the loop sees the person's answers and the target", async () =
 const analysisJson = j({ taskType: "paper-summary", goal: "g", inputs: [], constraints: [], missing: [], questions: [], needsReasoning: false });
 const composed = `<prompt>${WEAK}</prompt><notes>- ok</notes>`;
 
-test("engine: self-check runs after critique and its revision becomes the result", async () => {
+test("engine: self-check runs after compose and its revision becomes the result", async () => {
   const steps: string[] = [];
-  const p = new ScriptedProvider([analysisJson, composed, composed, call("check_quality"), revise(STRONG), finish]);
+  const p = new ScriptedProvider([analysisJson, composed, call("check_quality"), revise(STRONG), finish]);
   const r = await new PromptEngine(p).improve("summarize this paper", { selfCheck: true, onStep: (s) => steps.push(s) });
-  assert.deepEqual(steps.filter((s) => s !== "clarify"), ["analyze", "compose", "critique", "self-check", "adapt", "done"]);
+  assert.deepEqual(steps.filter((s) => s !== "clarify"), ["analyze", "compose", "self-check", "adapt", "done"]);
   assert.equal(r.prompt, STRONG);
   assert.equal(r.selfCheck?.revisions, 1);
   assert.equal(r.after.score, 100);
@@ -172,7 +186,7 @@ test("engine: no self-check unless asked", async () => {
 });
 
 test("eval: self-check option reaches the engine and steps are averaged", async () => {
-  const engine = new ScriptedProvider([analysisJson, composed, composed, call("check_quality"), finish]);
+  const engine = new ScriptedProvider([analysisJson, composed, call("check_quality"), finish]);
   const judge = new ScriptedProvider([j({ scores: { intent: 5, completeness: 5, target_fit: 5, faithful: 5, usable: 5 }, comment: "" })]);
   const results = await runEval(engine, judge, [{ id: "c1", input: "x", target: "claude" }], { selfCheck: true });
   assert.equal(results[0].selfCheckSteps, 1);

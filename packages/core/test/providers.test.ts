@@ -141,6 +141,32 @@ test("copilot reports a missing CLI, failure even with stdout, and an empty repl
   await assert.rejects(run("process.stdin.resume()").complete(req), /empty response/);
 });
 
+test("copilot passes reasoning effort only with an explicit model, and a request effort wins", async () => {
+  const seen: string[][] = [];
+  const make = (opts: { model?: string; reasoningEffort?: "low" | "medium" }) => new GitHubCopilotProvider({
+    ...opts,
+    spawnImpl: (_command, args, options) => {
+      seen.push(args);
+      return spawn(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], options);
+    },
+  });
+  const req = { system: "S", messages: [] };
+  await make({ model: "m", reasoningEffort: "medium" }).complete(req);
+  await make({ model: "m", reasoningEffort: "medium" }).complete({ ...req, effort: "low" });
+  // The CLI rejects an effort level when the model is "auto", so it is left out without a model.
+  await make({ reasoningEffort: "medium" }).complete({ ...req, effort: "low" });
+  assert.ok(seen[0].includes("--reasoning-effort=medium"));
+  assert.ok(seen[1].includes("--reasoning-effort=low"));
+  assert.ok(!seen[2].some((a) => a.startsWith("--reasoning-effort")));
+});
+
+test("createProvider reads PROMPT_REASONING_EFFORT and rejects unknown levels", () => {
+  const env = { PROMPT_PROVIDER: "github-copilot", PROMPT_MODEL: "m" };
+  assert.equal((createProvider({}, { ...env, PROMPT_REASONING_EFFORT: "low" }) as any).opts.reasoningEffort, "low");
+  assert.equal((createProvider({}, { ...env, PROMPT_REASONING_EFFORT: "" }) as any).opts.reasoningEffort, undefined);
+  assert.throws(() => createProvider({}, { ...env, PROMPT_REASONING_EFFORT: "fast" }), /PROMPT_REASONING_EFFORT/);
+});
+
 test("copilot times out when the CLI does not finish", async () => {
   const provider = new GitHubCopilotProvider({
     timeoutMs: 50,
