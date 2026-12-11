@@ -28,6 +28,9 @@ Docker runs the production build (Docker Desktop with Compose v2):
 docker compose up --build   # production app on http://localhost:8788
 ```
 
+Docker uses Ollama on your machine through `host.docker.internal:11434`.
+The default model is `qwen3:8b`; set `OLLAMA_MODEL` in `.env` to use another model already installed locally.
+
 In containers, use `anthropic`, `openai` or `ollama` as `PROMPT_PROVIDER`. The `claude-code` and `github-copilot` engines need their signed-in CLIs, which are not installed in the image.
 For Ollama running on your machine, set `OLLAMA_HOST=http://host.docker.internal:11434`.
 

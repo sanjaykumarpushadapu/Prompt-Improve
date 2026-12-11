@@ -54,7 +54,7 @@ clarifying questions first, each with a default answer.
 | Dev | `npm run dev` | Builds core, then API on :8787 + Vite on http://localhost:5173 (proxies `/api`) |
 | Build all | `npm run build` | core → server + web |
 | Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
-| Docker production | `docker compose up --build` | Rebuild and serve the production build on http://localhost:8788 |
+| Docker production | `docker compose up --build` | Use host Ollama (`qwen3:8b` default) and serve the production build on http://localhost:8788 |
 | Tests | `npm test` | Core tests only, no network or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |

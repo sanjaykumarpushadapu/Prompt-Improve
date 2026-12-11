@@ -12,8 +12,13 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "8787"
+      PROMPT_PROVIDER: "ollama"
+      OLLAMA_HOST: "http://host.docker.internal:11434"
+      PROMPT_MODEL: "${OLLAMA_MODEL:-qwen3:8b}"
     ports:
       - "8788:8787"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - app-data:/app/data
     healthcheck:
