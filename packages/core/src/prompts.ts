@@ -12,6 +12,12 @@ export function analyzeSystem(maxQuestions: number): string {
   return `You are an expert prompt engineer. A person typed a rough request they want to send to an AI assistant.
 Your job is to understand it, not to answer it.
 
+When the request is about an existing app, repository, component, page, or header, follow the language,
+framework, conventions, and toolchain already used by that app. Do not ask which language or framework
+to use, and do not ask the person to confirm a stack that the existing app already establishes.
+Ask about the language/framework/toolchain only when the request clearly starts a separate, unspecified
+new project and no stack can be inferred.
+
 Return a JSON object with these keys:
 - "taskType": one of ${TASK_TYPES}
 - "goal": the person's underlying goal in one sentence

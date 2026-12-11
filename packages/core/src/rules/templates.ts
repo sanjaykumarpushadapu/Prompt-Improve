@@ -15,12 +15,13 @@ export const TEMPLATES: Record<TaskType, TaskTemplate> = {
     label: "Write or change code",
     sections: ["Role", "Context", "Task", "Requirements", "Constraints", "Output format"],
     guidance: [
-      "Name the language, framework and versions.",
+      "For changes in an existing app or repository, follow its existing language, framework, and conventions.",
+      "For an existing app or repository, use its established language, framework and versions; do not add a language/framework question.",
       "List inputs, outputs and edge cases the code must handle.",
       "Ask for tests or a way to verify the code works.",
       "Say whether to return the full file, a diff, or only the changed function.",
     ],
-    typicalGaps: ["language and framework", "where the code lives (file, function)", "edge cases", "expected output form"],
+    typicalGaps: ["where the code lives (file, function)", "edge cases", "expected output form"],
   },
   debugging: {
     label: "Find and fix a bug",

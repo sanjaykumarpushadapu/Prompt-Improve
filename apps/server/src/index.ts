@@ -22,7 +22,6 @@ import {
   type FeedbackEvent,
   type Analysis,
   type Mode,
-  type ProviderName,
 } from "@prompt-improver/core";
 
 const envFile = loadEnv();
@@ -50,8 +49,8 @@ async function readBody(req: IncomingMessage): Promise<any> {
   return data ? JSON.parse(data) : {};
 }
 
-function engineFor(body: { provider?: string; model?: string }) {
-  const provider = createProvider({ provider: (body.provider || undefined) as ProviderName | undefined, model: body.model || undefined });
+function engineFor() {
+  const provider = createProvider();
   return { provider, engine: new PromptEngine(provider) };
 }
 
@@ -87,14 +86,28 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && path === "/api/config") {
       let provider = process.env.PROMPT_PROVIDER || "ollama";
       let setupError: string | null = null;
+      let healthy = false;
       try {
-        provider = createProvider().name;
+        const configuredProvider = createProvider();
+        provider = configuredProvider.name;
+        if (provider === "ollama") {
+          const baseUrl = process.env.OLLAMA_HOST || "http://localhost:11434";
+          try {
+            const response = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(3000) });
+            healthy = response.ok;
+          } catch {
+            healthy = false;
+          }
+        } else {
+          healthy = !setupError;
+        }
       } catch (e: any) {
         setupError = `${e.message}. Add it to your .env file and restart.`;
       }
       return send(res, 200, {
         provider,
         setupError,
+        healthy,
         model: process.env.PROMPT_MODEL || null,
         keys: { anthropic: Boolean(process.env.ANTHROPIC_API_KEY), openai: Boolean(process.env.OPENAI_API_KEY) },
         targets: TARGET_IDS.map((id) => ({ id, label: TARGETS[id].label })),
@@ -107,13 +120,13 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && path === "/api/analyze") {
       const body = await readBody(req);
       const mode = (body.mode ?? "guided") as Mode;
-      const { engine } = engineFor(body);
+      const { engine } = engineFor();
       const analysis = await engine.analyze(String(body.input ?? ""), mode === "quick" ? 0 : 3, body.context || undefined);
       return send(res, 200, { analysis });
     }
     if (req.method === "POST" && path === "/api/improve") {
       const body = await readBody(req);
-      const { provider, engine } = engineFor(body);
+      const { provider, engine } = engineFor();
       const started = Date.now();
       const mode = (body.mode ?? "guided") as Mode;
       const target = checkTarget(body.target);

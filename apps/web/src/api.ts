@@ -19,6 +19,7 @@ export interface SelfCheckResult {
 }
 export interface Config {
   provider: string; model: string | null; setupError: string | null;
+  healthy: boolean;
   keys: { anthropic: boolean; openai: boolean };
   targets: { id: string; label: string }[];
 }
@@ -32,11 +33,12 @@ export type Feedback =
   | { id: string; type: "copy"; original: string; copied: string }
   | { id: string; type: "regenerate" };
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
@@ -45,9 +47,9 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   config: () => call<Config>("/api/config"),
-  analyze: (b: { input: string; mode: Mode; context?: string; provider?: string }) => call<{ analysis: Analysis }>("/api/analyze", b),
-  improve: (b: { input: string; mode: Mode; target: string; context?: string; provider?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }) =>
-    call<ImproveResult>("/api/improve", b),
+  analyze: (b: { input: string; mode: Mode; context?: string }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
+  improve: (b: { input: string; mode: Mode; target: string; context?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }, signal?: AbortSignal) =>
+    call<ImproveResult>("/api/improve", b, signal),
   stats: () => call<UsageStats>("/api/stats"),
   /** Fire-and-forget: feedback must never block or break the UI. */
   feedback: (b: Feedback) => { call("/api/feedback", b).catch(() => {}); },

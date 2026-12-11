@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PromptEngine, normalizeAnalysis, parseTagged } from "../src/engine.js";
+import { analyzeSystem } from "../src/prompts.js";
 import { ScriptedProvider } from "./helpers.js";
 
 const analysisJson = JSON.stringify({
@@ -84,6 +85,14 @@ test("rejects empty input and unknown targets", async () => {
   const engine = new PromptEngine(new ScriptedProvider([]));
   await assert.rejects(engine.improve("   "), /empty/);
   await assert.rejects(engine.improve("hi", { target: "nope" as any }), /Unknown target/);
+});
+
+test("analysis follows the existing app stack instead of asking about it", () => {
+  const system = analyzeSystem(3);
+  assert.match(system, /existing app, repository, component, page, or header/i);
+  assert.match(system, /framework, conventions, and toolchain/i);
+  assert.match(system, /Do not ask which language or framework/i);
+  assert.match(system, /separate, unspecified\s+new project/i);
 });
 
 test("normalizeAnalysis repairs bad model output", () => {

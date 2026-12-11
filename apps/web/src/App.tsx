@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Analysis, type Config, type ImproveResult, type UsageStats } from "./api";
 import { ThemeToggle } from "./components/ThemeToggle";
-import { Alert, Button, Card, Field, Select, Spinner, TextArea, TextInput } from "./components/ui";
+import { Alert, Button, Card, Field, Spinner, TextArea, TextInput } from "./components/ui";
 
 type Stage = "idle" | "analyzing" | "questions" | "composing" | "done";
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
-
-const EXAMPLES = [
-  "summarize this paper and tell me if the method works for my project",
-  "my react app is slow when the list has 5000 items, fix it",
-  "go through my repo and add tests for the payment module",
-];
 
 function timeAgo(at: number): string {
   const s = Math.round((Date.now() - at) / 1000);
@@ -53,7 +47,7 @@ export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
   const [input, setInput] = useState("");
-  const [target, setTarget] = useState(localStorage.getItem("pi.target") ?? "claude");
+  const target = "claude";
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
   const [selfCheck, setSelfCheck] = useState(localStorage.getItem("pi.selfcheck") === "yes");
   const [stage, setStage] = useState<Stage>("idle");
@@ -69,16 +63,39 @@ export default function App() {
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [showQuality, setShowQuality] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
+  const [cancelled, setCancelled] = useState(false);
+  const activeRequestRef = useRef<AbortController | null>(null);
 
-  useEffect(() => { api.config().then(setConfig).catch((e) => setConfigError(e.message)); }, []);
+  useEffect(() => {
+    let active = true;
+    const refreshProviderStatus = () => {
+      api.config()
+        .then((nextConfig) => {
+          if (active) {
+            setConfig(nextConfig);
+            setConfigError("");
+          }
+        })
+        .catch((e) => {
+          if (active) setConfigError(e.message);
+        });
+    };
+    refreshProviderStatus();
+    const interval = window.setInterval(refreshProviderStatus, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
   // Refresh usage stats when a new result arrives or is rated.
   useEffect(() => { api.stats().then(setStats).catch(() => {}); }, [result, rating]);
-  useEffect(() => { localStorage.setItem("pi.target", target); }, [target]);
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
   useEffect(() => { localStorage.setItem("pi.selfcheck", selfCheck ? "yes" : "no"); }, [selfCheck]);
 
   const busy = stage === "analyzing" || stage === "composing";
   const resultRef = useRef<HTMLElement>(null);
+
+  useEffect(() => () => activeRequestRef.current?.abort(), []);
 
   // Bring questions or the finished prompt into view when they appear.
   useEffect(() => {
@@ -87,10 +104,15 @@ export default function App() {
   const mode = askFirst ? "guided" : "quick";
 
   async function compose(a?: Analysis, ans?: Record<string, string>) {
+    const controller = activeRequestRef.current ?? new AbortController();
+    activeRequestRef.current = controller;
     setError("");
+    setCancelled(false);
     setStage("composing");
     try {
-      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, selfCheck });
+      const r = await api.improve({ input, mode, target, analysis: a, answers: ans, selfCheck }, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      activeRequestRef.current = null;
       setResult(r);
       setEdited(r.prompt);
       setRating(null); setNote(""); setNoteSent(false);
@@ -99,6 +121,8 @@ export default function App() {
       setHistory(next);
       localStorage.setItem("pi.history", JSON.stringify(next));
     } catch (e: any) {
+      if (e.name === "AbortError" || controller.signal.aborted) return;
+      if (activeRequestRef.current === controller) activeRequestRef.current = null;
       setError(e.message);
       setStage(a?.questions.length ? "questions" : "idle");
     }
@@ -106,19 +130,34 @@ export default function App() {
 
   async function start() {
     if (!input.trim() || busy) return;
-    setError(""); setResult(null); setCopied("");
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+    setError(""); setResult(null); setCopied(""); setCancelled(false);
     if (!askFirst) return compose();
     setStage("analyzing");
     try {
-      const { analysis: a } = await api.analyze({ input, mode });
+      const { analysis: a } = await api.analyze({ input, mode }, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setAnalysis(a);
       setAnswers({});
       if (a.questions.length) setStage("questions");
       else await compose(a, {});
     } catch (e: any) {
+      if (e.name === "AbortError" || controller.signal.aborted) return;
+      if (activeRequestRef.current === controller) activeRequestRef.current = null;
       setError(e.message);
       setStage("idle");
     }
+  }
+
+  function cancelGeneration() {
+    const controller = activeRequestRef.current;
+    if (!controller) return;
+    controller.abort();
+    activeRequestRef.current = null;
+    setError("");
+    setCancelled(true);
+    setStage("idle");
   }
 
   function copyResult() {
@@ -169,6 +208,35 @@ export default function App() {
           <span className="text-[15px] font-semibold tracking-tight">Prompt Improver</span>
         </div>
         <div className="flex items-center gap-4">
+          {config && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={
+                "inline-flex h-8 items-center gap-2 self-center whitespace-nowrap rounded-full border px-3 text-xs leading-none " +
+                (config.healthy
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-400"
+                  : "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-400")
+              }
+              title={config.model ? `${config.provider} · ${config.model}` : config.provider}
+            >
+              <span
+                aria-hidden="true"
+                className={"size-2 rounded-full " + (config.healthy ? "bg-emerald-500" : "bg-red-600 dark:bg-red-500")}
+              />
+              <span className="inline-flex items-center leading-none">
+                {config.provider.charAt(0).toUpperCase() + config.provider.slice(1)}
+              </span>
+              {config.model && (
+                <span className="inline-flex items-center text-[11px] leading-none opacity-75">
+                  {config.model.charAt(0).toUpperCase() + config.model.slice(1)}
+                </span>
+              )}
+              <span className="sr-only">
+                {config.healthy ? "online" : "offline"}
+              </span>
+            </div>
+          )}
           <ThemeToggle />
         </div>
       </header>
@@ -186,7 +254,7 @@ export default function App() {
               <li key={h.at} className="border-b border-zinc-100 px-4 py-3 dark:border-zinc-800/70">
                 <button
                   type="button"
-                  onClick={() => { setInput(h.input); setTarget(h.target); }}
+                  onClick={() => setInput(h.input)}
                   title="Load this request into the editor"
                   className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
                 >
@@ -244,35 +312,7 @@ export default function App() {
                   />
                 </Field>
 
-                {!input && (
-                  <div className="flex flex-col gap-2">
-                    <span className="text-[13px] text-zinc-500 dark:text-zinc-400">Try an example</span>
-                    <div className="flex flex-wrap gap-2">
-                      {EXAMPLES.map((ex) => (
-                        <button
-                          key={ex}
-                          type="button"
-                          onClick={() => setInput(ex)}
-                          className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-left text-[13px] text-zinc-700 transition-colors hover:border-accent-300 hover:bg-accent-50 hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:border-accent-400/50 dark:hover:bg-accent-500/10 dark:hover:text-accent-300"
-                        >
-                          {ex}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 <div className="flex items-center gap-4">
-                  <label htmlFor="target" className="flex items-center gap-2 whitespace-nowrap text-sm text-zinc-700 dark:text-zinc-300">
-                    Use in
-                    <span className="block w-44 shrink-0">
-                      <Select id="target" value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)} className="py-2">
-                        {(config?.targets ?? [{ id: "claude", label: "Claude" }]).map((t) => (
-                          <option key={t.id} value={t.id}>{targetName(t.id)}</option>
-                        ))}
-                      </Select>
-                    </span>
-                  </label>
                   <div className="flex flex-col gap-1.5">
                     <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-zinc-700 select-none dark:text-zinc-300">
                       <input
@@ -296,7 +336,12 @@ export default function App() {
                       Self-check and fix (slower)
                     </label>
                   </div>
-                  <Button type="submit" variant="primary" loading={busy} disabled={!input.trim()} className="ml-auto shrink-0 whitespace-nowrap px-6" title="Shortcut: ⌘/Ctrl + Enter">
+                  {busy && (
+                    <Button variant="secondary" onClick={cancelGeneration} className="ml-auto shrink-0">
+                      Cancel
+                    </Button>
+                  )}
+                  <Button type="submit" variant="primary" loading={busy} disabled={!input.trim()} className={busy ? "shrink-0 whitespace-nowrap px-6" : "ml-auto shrink-0 whitespace-nowrap px-6"} title="Shortcut: ⌘/Ctrl + Enter">
                     {stage === "analyzing" ? "Reading..." : stage === "composing" ? (selfCheck ? "Writing & checking..." : "Writing prompt...") : "Improve prompt"}
                   </Button>
                 </div>
@@ -309,11 +354,20 @@ export default function App() {
           {/* Result: questions, progress or the finished prompt */}
           <section aria-label="Result" ref={resultRef} className="flex scroll-mt-6 flex-col">
 
+              {cancelled && stage === "idle" && (
+                <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  Generation canceled. You can change the request and try again.
+                </div>
+              )}
+
               {stage === "analyzing" && (
                 <Card>
-                  <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
-                    <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
-                    Reading your request...
+                  <div className="flex items-center justify-between gap-4">
+                    <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                      <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
+                      Reading your request...
+                    </div>
+                    <Button variant="secondary" onClick={cancelGeneration}>Cancel</Button>
                   </div>
                 </Card>
               )}
@@ -344,9 +398,12 @@ export default function App() {
 
               {stage === "composing" && (
                 <Card>
-                  <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
-                    <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
-                    {selfCheck ? "Writing your prompt, then checking and fixing it. This can take 20 to 60 seconds." : "Writing and reviewing your prompt. This can take 10 to 30 seconds."}
+                  <div className="flex items-center justify-between gap-4">
+                    <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                      <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
+                      {selfCheck ? "Writing your prompt, then checking and fixing it. This can take 20 to 60 seconds." : "Writing and reviewing your prompt. This can take 10 to 30 seconds."}
+                    </div>
+                    <Button variant="secondary" onClick={cancelGeneration}>Cancel</Button>
                   </div>
                 </Card>
               )}
