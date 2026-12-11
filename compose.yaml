@@ -1,0 +1,27 @@
+# Docker runs the production build while `npm run dev` remains the local development server.
+services:
+  app:
+    build:
+      context: .
+      target: prod
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+    ports:
+      - "8788:8787"
+    volumes:
+      - app-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/config').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  app-data:

@@ -39,6 +39,7 @@ clarifying questions first, each with a default answer.
   - `src/api.ts` – fetch client; its types mirror core types by hand (no Node imports in the browser bundle).
   - `index.html` – inline script applies the theme before first paint.
 - `scripts/dev.mjs` – runs server and web dev servers together.
+- `Dockerfile`, `compose.yaml`, `.dockerignore` – Docker setup runs the `prod` target through Compose on host :8788, mapping to the app server on container :8787. `npm run dev` remains local on Vite :5173 and API :8787.
 - `scripts/eval.mjs` – runs `evals/cases.json` through the engine and an LLM judge; writes `evals/results/<timestamp>.json` (git-ignored) and compares with the previous run.
 - `evals/cases.json` – 32 regression cases (`id`, `input`, `target`, `expect`).
 - `data/events.jsonl` – local feedback log (git-ignored; override with `EVENTS_FILE`). Contains the user's prompts: never commit or print it.
@@ -53,6 +54,7 @@ clarifying questions first, each with a default answer.
 | Dev | `npm run dev` | Builds core, then API on :8787 + Vite on http://localhost:5173 (proxies `/api`) |
 | Build all | `npm run build` | core → server + web |
 | Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
+| Docker production | `docker compose up --build` | Rebuild and serve the production build on http://localhost:8788 |
 | Tests | `npm test` | Core tests only, no network or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |

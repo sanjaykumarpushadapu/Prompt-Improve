@@ -20,6 +20,17 @@ Use the sun/moon button in the header to switch between light and dark themes (i
 
 Production-style: `npm run build && npm start` serves the built React app and the API on http://127.0.0.1:8787.
 
+### Docker
+
+Docker runs the production build (Docker Desktop with Compose v2):
+
+```bash
+docker compose up --build   # production app on http://localhost:8788
+```
+
+In containers, use `anthropic`, `openai` or `ollama` as `PROMPT_PROVIDER`. The `claude-code` and `github-copilot` engines need their signed-in CLIs, which are not installed in the image.
+For Ollama running on your machine, set `OLLAMA_HOST=http://host.docker.internal:11434`.
+
 ## LLM configuration (.env)
 
 | Variable | Meaning |
