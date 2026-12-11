@@ -13,7 +13,7 @@ clarifying questions first, each with a default answer.
 - Web app only, **desktop only**. Do not add mobile breakpoints, responsive rules or a hamburger menu.
 - The CLI was removed on purpose. Do not re-add it unless asked.
 - TypeScript everywhere, ESM (`"type": "module"`), npm workspaces. Node `>=20` per `package.json`
-  (`process.loadEnvFile` in `packages/core/src/env.ts` needs Node 20.12+).
+  (`process.loadEnvFile` in `packages/core/src/utils/env.ts` needs Node 20.12+).
 
 ## Repository structure
 
@@ -25,12 +25,12 @@ clarifying questions first, each with a default answer.
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.
   - `src/providers/` – engine backends: `anthropic`, `claude-code` (spawns `claude -p`), `github-copilot` (uses the signed-in Copilot CLI), `openai`, `ollama`; `index.ts` has `createProvider`.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
-  - `src/rephrase.ts` – `rephraseText` (spelling/grammar check with optional rephrasing, one model call) returning `original_text`, `corrected_text`, `changes`, `metadata`.
-  - `src/rephraseScore.ts` – `scoreRephrase`: offline rephrase quality (40% word cosine similarity, 40% exact match of technical terms, 20% Flesch-based clarity on a 1–5 scale), returned as `quality` by `/api/proofread`.
+  - `src/rephrase/rephrase.ts` – `rephraseText` (spelling/grammar check with optional rephrasing, one model call) returning `original_text`, `corrected_text`, `changes`, `metadata`.
+  - `src/rephrase/score.ts` – `scoreRephrase`: offline rephrase quality (40% word cosine similarity, 40% exact match of technical terms, 20% Flesch-based clarity on a 1–5 scale), returned as `quality` by `/api/proofread`.
   - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
-  - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
+  - `src/learn/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
   - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.
-  - `src/env.ts` – loads the nearest `.env` upward from the cwd.
+  - `src/utils/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
 - `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
   - `src/attachments.ts` validates in-memory uploads and extracts PDF/DOCX/UTF-8 text. Limits: 5 files, 5 MB each, 15 MB total, 60,000 extracted characters. No original files/payloads in logs.
@@ -38,7 +38,7 @@ clarifying questions first, each with a default answer.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
-  - `src/components/RephraseCard.tsx`, `src/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
+  - `src/components/RephraseCard.tsx`, `src/lib/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
   - `src/components/AttachmentInput.tsx` – file selector, drop/paste area, transient file list and client validation.
   - `src/components/ThemeToggle.tsx`, `src/theme/ThemeProvider.tsx` – dark/light theme (class `dark` on `<html>`, saved in `localStorage` key `pi.theme`).
   - `src/styles.css` – Tailwind import, `@custom-variant dark`, design tokens in `@theme` (`accent-*` colours, `rounded-card`, `shadow-card`).

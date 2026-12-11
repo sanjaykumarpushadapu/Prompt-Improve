@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scorePrompt } from "../src/score.js";
-import { parseJsonObject } from "../src/json.js";
+import { parseJsonObject } from "../src/utils/json.js";
 
 test("plain request scores low, structured prompt scores high", () => {
   const plain = scorePrompt("fix my code");

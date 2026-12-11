@@ -1,7 +1,7 @@
-import { PromptEngine } from "./engine.js";
-import { parseJsonObject } from "./json.js";
-import { TARGETS } from "./targets/profiles.js";
-import type { Provider, TargetId } from "./types.js";
+import { PromptEngine } from "../engine.js";
+import { parseJsonObject } from "../utils/json.js";
+import { TARGETS } from "../targets/profiles.js";
+import type { Provider, TargetId } from "../types.js";
 
 /** One regression case from `evals/cases.json`: a rough request and the tool it targets. */
 export interface EvalCase {

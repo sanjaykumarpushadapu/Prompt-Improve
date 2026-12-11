@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { judgePrompt, runEval, summarizeEval, type EvalCase } from "../src/eval.js";
+import { judgePrompt, runEval, summarizeEval, type EvalCase } from "../src/learn/eval.js";
 import { ScriptedProvider } from "./helpers.js";
 
 const c: EvalCase = { id: "c1", input: "summarize this paper", target: "claude", expect: "Paper placeholder" };

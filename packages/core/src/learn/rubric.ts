@@ -1,4 +1,4 @@
-import { parseJsonObject } from "../json.js";
+import { parseJsonObject } from "../utils/json.js";
 import { TARGETS } from "../targets/profiles.js";
 import type { Provider, TargetId } from "../types.js";
 

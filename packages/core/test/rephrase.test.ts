@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildHistory } from "../src/learn/history.js";
 import { summarize, type AppEvent } from "../src/events.js";
-import { normalizeRephraseResult, rephraseText } from "../src/rephrase.js";
-import { clarityRating, fleschReadingEase, scoreRephrase } from "../src/rephraseScore.js";
+import { normalizeRephraseResult, rephraseText } from "../src/rephrase/rephrase.js";
+import { clarityRating, fleschReadingEase, scoreRephrase } from "../src/rephrase/score.js";
 import { ScriptedProvider } from "./helpers.js";
 
 const input = "The `useEfect` hook dont run when teh props change.";

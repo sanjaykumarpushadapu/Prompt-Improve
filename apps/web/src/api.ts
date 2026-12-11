@@ -42,7 +42,7 @@ export interface RephraseResult {
   metadata: { spelling_errors: string[]; grammar_issues: string[] };
   quality: RephraseQuality;
 }
-/** Mirrors RephraseQuality in packages/core/src/rephraseScore.ts. */
+/** Mirrors RephraseQuality in packages/core/src/rephrase/score.ts. */
 export interface RephraseQuality {
   score: number; semanticSimilarity: number; technicalFidelity: number;
   termsChecked: number; missingTerms: string[];

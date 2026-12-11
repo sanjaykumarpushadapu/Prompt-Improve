@@ -1,5 +1,5 @@
-import { parseJsonObject } from "./json.js";
-import type { Provider } from "./types.js";
+import { parseJsonObject } from "../utils/json.js";
+import type { Provider } from "../types.js";
 
 /** Longest text accepted in one rephrase call; keeps the model response within its token budget. */
 export const REPHRASE_MAX_CHARS = 20_000;

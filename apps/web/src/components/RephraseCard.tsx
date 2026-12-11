@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { RephraseChange, RephraseResult } from "../api";
-import { wordDiff, type DiffPart } from "../diff";
+import { wordDiff, type DiffPart } from "../lib/diff";
 import { Button, Card, Elapsed } from "./ui";
 
 /** Badge colours for each change type in the change list. */

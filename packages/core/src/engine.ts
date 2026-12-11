@@ -1,4 +1,4 @@
-import { parseJsonObject } from "./json.js";
+import { parseJsonObject } from "./utils/json.js";
 import { assertImageSupport, withAttachments } from "./attachments.js";
 import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
