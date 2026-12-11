@@ -78,7 +78,7 @@ const RULES: Rule[] = [
 
 /**
  * Fast, offline heuristic score of a prompt. Not a substitute for a model review.
- * Pure regex checks, no model calls, so it is cheap enough to run on every request and inside the self-check loop.
+ * Pure regex checks, no model calls, so it is cheap enough to run on every request.
  * @returns A 0–100 score (weighted share of passed checks) and every check with its pass state and tip.
  */
 export function scorePrompt(text: string): QualityReport {

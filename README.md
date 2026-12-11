@@ -33,7 +33,7 @@ Docker reads the same `.env` as `npm run dev` (provider, model, keys). Without a
 For Ollama it always connects to the Ollama on your machine through `host.docker.internal:11434`; set `PROMPT_MODEL` to use another model already installed there.
 
 Ollama requests disable extra model thinking (`think: false`) to reduce waiting time with models such
-as Qwen3. Clarifying questions, the review pass, and optional self-check still run as before.
+as Qwen3. Clarifying questions and the review pass still run as before.
 Actual speed depends on your model and hardware; rebuild and restart the app (or rebuild the Docker
 image) after updating to apply this change.
 
@@ -91,7 +91,7 @@ Each Copilot CLI call has about 5–6 seconds of startup overhead. For faster pr
 ## How it works
 
 ```
-your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─► Critique & refine ─► [Self-check loop] ─► Adapt to target ─► prompt
+your text ─► Analyze ─► Gap check (≤3 questions) ─► Compose ─► Critique & refine ─► Adapt to target ─► prompt
 ```
 
 The critique is a separate model call on purpose. Merging it into compose was about 25% faster, but on the eval
@@ -108,7 +108,7 @@ The same prompt engine can run through the web app, be embedded as the `@prompt-
 
 Available tools:
 
-- `POST /api/agent/improve` – create a target-specific prompt. Set `selfCheck: true` to run bounded quality checks and revisions. The `target` is independent of the model provider.
+- `POST /api/agent/improve` – create a target-specific prompt. The `target` is independent of the model provider.
 - `POST /api/agent/rephrase` – correct or rephrase text.
 - `POST /api/agent/score` – score prompt quality offline.
 
@@ -118,21 +118,11 @@ Tool responses use `status: "completed"`, `"needs_input"` or `"failed"`. To let 
 {
   "input": "Review this API design and identify the biggest risks",
   "target": "codex",
-  "clarify": "use_defaults",
-  "selfCheck": true
+  "clarify": "use_defaults"
 }
 ```
 
 By default the API binds to `127.0.0.1`, so it is available only on the local machine. Set `HOST` to allow a trusted agent on another machine to connect; this API does not provide authentication, so do not expose it to an untrusted network. No provider credentials are included in tool requests or responses.
-
-### Self-check loop (optional, ReAct)
-
-Tick **Self-check and fix (slower)** to run a ReAct loop after the prompt is written. The model thinks, calls a check tool, reads the result, revises the prompt, and checks again (at most 6 steps and 3 revisions). The tools run offline, in `packages/core/src/agent/tools.ts`, and nothing leaves your machine:
-- `check_quality`: the 8 quality checks (role, context, task, constraints, output format, success criteria, uncertainty, detail) with tips for each failing one
-- `check_target`: length limit, expected structure (XML, Markdown or plain) and the style rules of the configured target tool
-- `check_placeholders`: the `{{PLACEHOLDERS}}` you must fill in, plus malformed ones
-
-If the revisions score lower than the first draft, the first draft is kept. The result card shows **How it checked itself**. Self-check adds 2–7 model calls.
 
 Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` to change how prompts are written.
 
@@ -164,7 +154,7 @@ The **Rephrase quality** pill shows an offline 0–100 score that needs no extra
 ## Feedback and measuring quality
 
 - Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. Recent prompts and usage stats are available at the right edge of the app.
-- `npm run eval` runs the 37 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. Add `--self-check` to run the cases with the self-check loop, then compare the average with a run without it. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
+- `npm run eval` runs the 37 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
 
 ## Self-improvement loop
 

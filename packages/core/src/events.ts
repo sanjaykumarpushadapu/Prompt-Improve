@@ -18,9 +18,6 @@ export interface ImproveEvent {
   before: number;
   after: number;
   ms: number;
-  /** Self-check loop, when it ran: steps taken and revisions kept. */
-  selfCheckSteps?: number;
-  selfCheckRevisions?: number;
   /** Instruction version used to write the prompt (missing on old events: treat as "v1"). */
   instructionVersion?: string;
   /** Ids of past runs shown to the writer as few-shot examples. */

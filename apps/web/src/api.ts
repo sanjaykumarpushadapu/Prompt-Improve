@@ -17,14 +17,6 @@ export interface ImproveResult {
   id: string;
   input: string; target: string; analysis: Analysis; answers: Record<string, string>;
   prompt: string; notes: string[]; before: QualityReport; after: QualityReport;
-  selfCheck?: SelfCheckResult;
-}
-/** One step of the self-check agent trace; `observation` is untrusted tool output. */
-export interface SelfCheckStep { thought: string; action: string; input: string; observation?: string }
-/** Outcome of the optional self-check agent: why it stopped, scores before/after, and whether it rolled back. */
-export interface SelfCheckResult {
-  prompt: string; trace: SelfCheckStep[]; stoppedBy: "finish" | "max-steps" | "repeat" | "parse-errors";
-  revisions: number; before: number; after: number; rolledBack: boolean;
 }
 /** Server configuration from `/api/config`: active provider/model, setup health and available targets. Never contains key values, only presence flags. */
 export interface Config {
@@ -87,7 +79,7 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 export const api = {
   config: () => call<Config>("/api/config"),
   analyze: (b: { input: string; mode: Mode; context?: string }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
-  improve: (b: { input: string; mode: Mode; context?: string; analysis?: Analysis; answers?: Record<string, string>; selfCheck?: boolean }, signal?: AbortSignal) =>
+  improve: (b: { input: string; mode: Mode; context?: string; analysis?: Analysis; answers?: Record<string, string> }, signal?: AbortSignal) =>
     call<ImproveResult>("/api/improve", b, signal),
   rephraseText: (text: string, signal?: AbortSignal) =>
     call<RephraseResult>("/api/proofread", { text, rephrase: true }, signal),

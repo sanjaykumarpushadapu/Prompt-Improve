@@ -1,4 +1,3 @@
-import { runSelfCheck } from "./agent/react.js";
 import { parseJsonObject } from "./json.js";
 import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
@@ -55,7 +54,7 @@ export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number):
 }
 
 /**
- * The prompt-improvement pipeline: analyze -> clarify -> compose -> critique -> self-check (optional) -> adapt.
+ * The prompt-improvement pipeline: analyze -> clarify -> compose -> critique -> adapt.
  * Stateless apart from the provider, so one instance can serve concurrent requests.
  */
 export class PromptEngine {
@@ -86,7 +85,7 @@ export class PromptEngine {
   /**
    * Turn a rough request into a structured prompt for the chosen target.
    * Model calls: analyze (skipped when `options.analysis` is given), compose, critique (skipped in quick mode
-   * or with `skipCritique`), plus up to `maxSteps + 2` for the optional self-check. Usually 2–3 calls in total.
+   * or with `skipCritique`). Usually 2–3 calls in total.
    * @throws Error for empty input or an unknown target, and propagates provider/parse errors.
    */
   async improve(input: string, options: ImproveOptions = {}): Promise<ImproveResult> {
@@ -158,27 +157,6 @@ export class PromptEngine {
       }
     }
 
-    let selfCheck: ImproveResult["selfCheck"];
-    if (options.selfCheck) {
-      step("self-check");
-      const sc = typeof options.selfCheck === "object" ? options.selfCheck : {};
-      // Undefined limits fall back to runSelfCheck's defaults (6 steps, 3 revisions).
-      selfCheck = await runSelfCheck(this.provider, {
-        request: trimmed,
-        draft: prompt,
-        target,
-        analysis,
-        answers,
-        maxSteps: sc.maxSteps,
-        maxRevisions: sc.maxRevisions,
-      });
-      prompt = selfCheck.prompt;
-      // Only mention the self-check when it actually changed the prompt.
-      if (selfCheck.revisions && !selfCheck.rolledBack) {
-        notes.push(`Self-check: ${selfCheck.revisions} revision(s), quality score ${selfCheck.before} → ${selfCheck.after}.`);
-      }
-    }
-
     step("adapt");
     // Adapt is offline: warn (not truncate) when the prompt is well over the target's length,
     // with 50% slack so borderline prompts don't get a noisy note.
@@ -204,7 +182,6 @@ export class PromptEngine {
       before: scorePrompt(trimmed),
       after: scorePrompt(prompt),
       ...(examples.length ? { examples } : {}),
-      ...(selfCheck ? { selfCheck } : {}),
     };
   }
 }

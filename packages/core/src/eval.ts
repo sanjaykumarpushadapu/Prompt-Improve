@@ -1,7 +1,7 @@
 import { PromptEngine } from "./engine.js";
 import { parseJsonObject } from "./json.js";
 import { TARGETS } from "./targets/profiles.js";
-import type { ImproveOptions, Provider, TargetId } from "./types.js";
+import type { Provider, TargetId } from "./types.js";
 
 /** One regression case from `evals/cases.json`: a rough request and the tool it targets. */
 export interface EvalCase {
@@ -86,8 +86,6 @@ export interface CaseResult {
   heuristic?: number;
   error?: string;
   seconds: number;
-  /** Steps (tool calls plus revisions) of the self-check loop, when it ran. */
-  selfCheckSteps?: number;
 }
 
 /** Aggregate scores for an eval run; averages are null when no case produced a value. */
@@ -96,13 +94,11 @@ export interface EvalSummary {
   failed: number;
   avgTotal: number | null;
   byCriterion: Record<Criterion, number | null>;
-  /** Average self-check steps per case, when self-check ran. */
-  avgSelfCheckSteps: number | null;
 }
 
 /**
  * Average the judged cases of a run. Failed cases are counted in `failed` but excluded from
- * the score averages; self-check steps are averaged over cases where the loop ran.
+ * the score averages.
  */
 export function summarizeEval(results: CaseResult[]): EvalSummary {
   const ok = results.filter((r) => r.judgement);
@@ -110,8 +106,7 @@ export function summarizeEval(results: CaseResult[]): EvalSummary {
   const mean = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null);
   const byCriterion = {} as Record<Criterion, number | null>;
   for (const k of CRITERIA) byCriterion[k] = mean(ok.map((r) => r.judgement!.scores[k]));
-  return { cases: results.length, failed: results.length - ok.length, avgTotal: mean(ok.map((r) => r.judgement!.total)), byCriterion,
-    avgSelfCheckSteps: mean(results.filter((r) => r.selfCheckSteps !== undefined).map((r) => r.selfCheckSteps!)) };
+  return { cases: results.length, failed: results.length - ok.length, avgTotal: mean(ok.map((r) => r.judgement!.total)), byCriterion };
 }
 
 /**
@@ -127,8 +122,6 @@ export async function runEval(
   opts: {
     concurrency?: number;
     onResult?: (r: CaseResult, done: number) => void;
-    /** Passed to engine.improve, to compare runs with and without the self-check loop. */
-    selfCheck?: ImproveOptions["selfCheck"];
   } = {},
 ): Promise<CaseResult[]> {
   const engine = new PromptEngine(engineProvider);
@@ -146,12 +139,9 @@ export async function runEval(
       let r: CaseResult;
       try {
         // Guided mode without answers: clarifying questions fall back to their default answers.
-        const out = await engine.improve(c.input, { target: c.target, mode: "guided", selfCheck: opts.selfCheck });
+        const out = await engine.improve(c.input, { target: c.target, mode: "guided" });
         const judgement = await judgePrompt(judge, c, out.prompt);
-        r = {
-          id: c.id, target: c.target, prompt: out.prompt, judgement, heuristic: out.after.score, seconds: (Date.now() - t) / 1000,
-          ...(out.selfCheck ? { selfCheckSteps: out.selfCheck.trace.length } : {}),
-        };
+        r = { id: c.id, target: c.target, prompt: out.prompt, judgement, heuristic: out.after.score, seconds: (Date.now() - t) / 1000 };
       } catch (e: any) {
         // Engine or judge failure: keep going so one bad case does not lose the whole run.
         r = { id: c.id, target: c.target, error: e?.message ?? String(e), seconds: (Date.now() - t) / 1000 };

@@ -16,5 +16,4 @@ export { PRINCIPLES } from "./rules/principles.js";
 export * from "./env.js";
 export * from "./events.js";
 export * from "./eval.js";
-export * from "./agent/index.js";
 export * from "./learn/index.js";

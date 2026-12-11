@@ -81,7 +81,7 @@ const AGENT_MANIFEST = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   protocolVersion: "1.0",
   name: "Prompt Improver",
-  description: "Improves prompts and text, scores prompt quality, and can self-check bounded revisions.",
+  description: "Improves prompts and text, and scores prompt quality.",
   autonomy: "bounded",
   $defs: {
     toolResponse: {
@@ -133,7 +133,6 @@ const AGENT_MANIFEST = {
           clarify: { type: "string", enum: ["ask", "use_defaults", "never"], default: "use_defaults" },
           context: { type: "string" },
           answers: { type: "object", additionalProperties: { type: "string" } },
-          selfCheck: { type: "boolean", default: false },
         },
         required: ["input"],
       },
@@ -317,9 +316,6 @@ const server = createServer(async (req, res) => {
           Object.values(body.answers).some((answer) => typeof answer !== "string"))) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "answers must map question ids to strings." } });
       }
-      if (agentRoute && body.selfCheck !== undefined && typeof body.selfCheck !== "boolean") {
-        return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "selfCheck must be a boolean." } });
-      }
       if (agentRoute && (typeof body.input !== "string" || !body.input.trim())) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "input must be a non-empty string." } });
       }
@@ -352,7 +348,6 @@ const server = createServer(async (req, res) => {
         context: body.context || undefined,
         analysis,
         answers,
-        selfCheck: body.selfCheck === true,
         guidance: version?.guidance || undefined,
         // Examples are chosen after analysis, once the task type is known.
         examples: (a) => selectExamples(history, { target: selectedTarget, taskType: a.taskType, input }),
@@ -368,10 +363,6 @@ const server = createServer(async (req, res) => {
           ms: Date.now() - started,
           instructionVersion: version?.id ?? "v1",
           ...(result.examples?.length ? { exampleIds: result.examples.map((e) => e.id) } : {}),
-          // A rolled-back self-check kept none of its revisions.
-          ...(result.selfCheck
-            ? { selfCheckSteps: result.selfCheck.trace.length, selfCheckRevisions: result.selfCheck.rolledBack ? 0 : result.selfCheck.revisions }
-            : {}),
         })
         .catch((e) => console.error("Could not write event log:", e.message));
       if (RUBRIC_SCORING) {

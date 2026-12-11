@@ -1,5 +1,3 @@
-import type { SelfCheckResult } from "./agent/react.js";
-
 /** Kind of request; selects the per-task template in `rules/templates.ts`. Unknown values become "general". */
 export type TaskType =
   | "coding"
@@ -112,11 +110,6 @@ export interface ImproveOptions {
   analysis?: Analysis;
   /** Answers to the analysis questions, keyed by question id (used with `analysis`). */
   answers?: Record<string, string>;
-  /**
-   * After compose and critique, run a ReAct self-check loop: the model checks the draft with
-   * offline tools (quality score, target fit, placeholders), revises, and re-checks.
-   */
-  selfCheck?: boolean | SelfCheckSettings;
   /** Extra rules learned from feedback (the active instruction version), appended to the compose instructions. */
   guidance?: string;
   /** Good past request -> prompt pairs, shown to the writer as style examples (or a picker given the analysis). */
@@ -132,16 +125,8 @@ export interface FewShotExample {
   taskType: string;
 }
 
-/** Limits for the optional self-check loop; each bounds the number of extra model calls. */
-export interface SelfCheckSettings {
-  /** Tool calls plus revisions (default 6). */
-  maxSteps?: number;
-  /** Default 3. */
-  maxRevisions?: number;
-}
-
 /** Progress events reported through `ImproveOptions.onStep`, in pipeline order. */
-export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "self-check" | "adapt" | "done";
+export type PipelineStep = "analyze" | "clarify" | "compose" | "critique" | "adapt" | "done";
 
 /** Everything `PromptEngine.improve` produced: the final prompt plus analysis, answers, notes and before/after scores. */
 export interface ImproveResult {
@@ -156,6 +141,4 @@ export interface ImproveResult {
   after: QualityReport;
   /** Few-shot examples the writer was shown. */
   examples?: FewShotExample[];
-  /** Present when the self-check loop ran. */
-  selfCheck?: SelfCheckResult;
 }

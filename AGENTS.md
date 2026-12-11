@@ -18,8 +18,8 @@ clarifying questions first, each with a default answer.
 ## Repository structure
 
 - `packages/core/` – the engine, no UI. Built with `tsc` to `dist/`; the server imports `@prompt-improver/core` from there.
-  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → self-check (optional) → adapt (`PromptEngine.improve`).
-  - `src/agent/` – bounded prompt self-check agent: `react.ts` (`runSelfCheck`, JSON actions parsed from text plus a `<prompt>` block for revisions), `tools.ts` (`ToolRegistry`, offline `check_quality`, `check_target`, `check_placeholders`). The core package can be embedded directly; `GET /api/agent` discovers the server's HTTP tools. Tool output is untrusted data: keep it inside `<observation>` tags. No web access or execution of the generated prompt.
+  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → adapt (`PromptEngine.improve`).
+  - The core package can be embedded directly; `GET /api/agent` lets other agents discover the server's HTTP tools.
   - `src/prompts.ts` – system prompts for each model call.
   - `src/rules/principles.ts`, `src/rules/templates.ts` – prompt-engineering rules and per-task templates (plain data).
   - `src/targets/profiles.ts` – how the final prompt is shaped per target tool.

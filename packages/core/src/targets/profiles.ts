@@ -13,8 +13,8 @@ export interface TargetProfile {
 }
 
 /**
- * Profiles for every supported target tool, keyed by id. Plain data read by the compose/critique prompts
- * and the self-check `check_target` tool. Targets with `maxWords` (chat-style tools and small local models)
+ * Profiles for every supported target tool, keyed by id. Plain data read by the compose/critique prompts.
+ * Targets with `maxWords` (chat-style tools and small local models)
  * get a length warning in the adapt step; agents and general chat tools have no limit.
  */
 export const TARGETS: Record<TargetId, TargetProfile> = {
