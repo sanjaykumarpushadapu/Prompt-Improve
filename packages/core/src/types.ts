@@ -100,6 +100,18 @@ export interface ImproveOptions {
    * offline tools (quality score, target fit, placeholders), revises, and re-checks.
    */
   selfCheck?: boolean | SelfCheckSettings;
+  /** Extra rules learned from feedback (the active instruction version), appended to the compose instructions. */
+  guidance?: string;
+  /** Good past request -> prompt pairs, shown to the writer as style examples (or a picker given the analysis). */
+  examples?: FewShotExample[] | ((analysis: Analysis) => FewShotExample[]);
+}
+
+export interface FewShotExample {
+  id: string;
+  input: string;
+  prompt: string;
+  target: TargetId;
+  taskType: string;
 }
 
 export interface SelfCheckSettings {
@@ -121,6 +133,8 @@ export interface ImproveResult {
   notes: string[];
   before: QualityReport;
   after: QualityReport;
+  /** Few-shot examples the writer was shown. */
+  examples?: FewShotExample[];
   /** Present when the self-check loop ran. */
   selfCheck?: SelfCheckResult;
 }

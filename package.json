@@ -14,7 +14,10 @@
     "start": "node apps/server/dist/index.js",
     "test": "npm test -w @prompt-improver/core",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p apps/server --noEmit && tsc -p apps/web",
-    "eval": "npm run build -w @prompt-improver/core && node scripts/eval.mjs"
+    "eval": "npm run build -w @prompt-improver/core && node scripts/eval.mjs",
+    "refine": "npm run build -w @prompt-improver/core && node scripts/learn.mjs refine",
+    "metrics": "npm run build -w @prompt-improver/core && node scripts/learn.mjs metrics",
+    "versions": "npm run build -w @prompt-improver/core && node scripts/learn.mjs versions"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

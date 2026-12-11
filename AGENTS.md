@@ -27,6 +27,7 @@ clarifying questions first, each with a default answer.
   - `src/score.ts` – offline heuristic 0–100 prompt score (no model calls).
   - `src/events.ts` – JSON Lines event log (`EventStore`), `summarize` usage stats, `editRatio`.
   - `src/eval.ts` – LLM-judge rubric (`RUBRIC`, `judgePrompt`), `runEval`, `summarizeEval`.
+  - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.
   - `src/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
 - `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/feedback`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Every improve run gets an `id` and is logged; feedback (rating, copy, regenerate) refers to that `id`.
@@ -41,6 +42,7 @@ clarifying questions first, each with a default answer.
 - `scripts/eval.mjs` – runs `evals/cases.json` through the engine and an LLM judge; writes `evals/results/<timestamp>.json` (git-ignored) and compares with the previous run.
 - `evals/cases.json` – 32 regression cases (`id`, `input`, `target`, `expect`).
 - `data/events.jsonl` – local feedback log (git-ignored; override with `EVENTS_FILE`). Contains the user's prompts: never commit or print it.
+- `data/instructions.json` – learned instruction versions (git-ignored; `INSTRUCTIONS_FILE`). Written by `npm run refine`; never edit the active version by hand, promote only through the held-out check.
 - `.env.example` – documented LLM settings. `.env` is git-ignored and holds secrets.
 
 ## Commands (run from the repo root)
@@ -54,6 +56,9 @@ clarifying questions first, each with a default answer.
 | Tests | `npm test` | Core tests only, no network or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |
+| Refine | `npm run refine` | Daily job; calls the model (~60 calls). Flags: `--with-eval-cases`, `--min-heldout 8`, `--margin 0.1`, `--judge <provider>` |
+| Metrics | `npm run metrics` | Per day and per instruction version; also `GET /api/metrics` |
+| Versions | `npm run versions` / `npm run versions -- rollback [id]` | List or roll back instruction versions |
 | Eval | `npm run eval -- --limit 5` | Calls the configured model (uses plan limits or API credit). Flags: `--only id1,id2`, `--concurrency 2`, `--judge <provider>`, `--label name` |
 
 - After changing `packages/core/src`, rebuild core (`npm run build -w @prompt-improver/core`) before the server sees it. `npm run dev` does this once at start.

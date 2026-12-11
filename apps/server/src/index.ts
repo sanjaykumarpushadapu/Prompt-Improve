@@ -8,7 +8,12 @@ import {
   TARGETS,
   TARGET_IDS,
   EventStore,
+  InstructionStore,
+  buildHistory,
+  computeMetrics,
   createProvider,
+  scoreWithRubric,
+  selectExamples,
   editRatio,
   isTargetId,
   loadEnv,
@@ -25,6 +30,10 @@ const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "127.0.0.1";
 // Feedback log (JSON Lines). Lives next to .env by default: <project>/data/events.jsonl
 const events = new EventStore(process.env.EVENTS_FILE || join(envFile ? dirname(envFile) : process.cwd(), "data", "events.jsonl"));
+// Instruction versions learned by the refinement job (npm run refine). Lives next to the event log.
+const instructions = new InstructionStore(process.env.INSTRUCTIONS_FILE || join(dirname(events.file), "instructions.json"));
+// Rubric-score every improved prompt in the background (one extra model call). RUBRIC_SCORING=off disables it.
+const RUBRIC_SCORING = (process.env.RUBRIC_SCORING ?? "on").toLowerCase() !== "off";
 const WEB_DIST = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../web/dist");
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -107,13 +116,21 @@ const server = createServer(async (req, res) => {
       const { provider, engine } = engineFor(body);
       const started = Date.now();
       const mode = (body.mode ?? "guided") as Mode;
-      const result = await engine.improve(String(body.input ?? ""), {
-        target: checkTarget(body.target),
+      const target = checkTarget(body.target);
+      // Learned state: the active instruction version and few-shot examples from past runs.
+      // A broken history or instruction file must never block improving a prompt.
+      const version = await instructions.active().catch((e) => { console.error("Could not read instructions:", e.message); return null; });
+      const history = await events.readAll().then(buildHistory).catch(() => []);
+      const input = String(body.input ?? "");
+      const result = await engine.improve(input, {
+        target,
         mode,
         context: body.context || undefined,
         analysis: body.analysis as Analysis | undefined,
         answers: body.answers ?? undefined,
         selfCheck: body.selfCheck === true,
+        guidance: version?.guidance || undefined,
+        examples: (a) => selectExamples(history, { target, taskType: a.taskType, input }),
       });
       const id = randomUUID();
       // Logging must never break the main flow.
@@ -123,12 +140,21 @@ const server = createServer(async (req, res) => {
           provider: provider.name, taskType: result.analysis.taskType, questions: result.analysis.questions.length,
           answers: result.answers, prompt: result.prompt, before: result.before.score, after: result.after.score,
           ms: Date.now() - started,
+          instructionVersion: version?.id ?? "v1",
+          ...(result.examples?.length ? { exampleIds: result.examples.map((e) => e.id) } : {}),
           ...(result.selfCheck
             ? { selfCheckSteps: result.selfCheck.trace.length, selfCheckRevisions: result.selfCheck.rolledBack ? 0 : result.selfCheck.revisions }
             : {}),
         })
         .catch((e) => console.error("Could not write event log:", e.message));
-      return send(res, 200, { ...result, id });
+      if (RUBRIC_SCORING) {
+        // After the response: grade the prompt with the same model provider. Only the score is logged.
+        scoreWithRubric(provider, { input: result.input, target: result.target, prompt: result.prompt })
+          .then((s) => events.append({ type: "score", id, at: new Date().toISOString(), scores: s.scores, mean: s.mean, total: s.total, comment: s.comment, judge: provider.name }))
+          .catch((e) => console.error("Rubric scoring failed:", e.message));
+      }
+      const { examples: _examples, ...publicResult } = result;
+      return send(res, 200, { ...publicResult, id });
     }
     if (req.method === "POST" && path === "/api/feedback") {
       const body = await readBody(req);
@@ -141,7 +167,12 @@ const server = createServer(async (req, res) => {
       } else if (body.type === "copy") {
         const original = String(body.original ?? "");
         const copied = String(body.copied ?? original);
-        event = { type: "copy", id, at, edited: copied !== original, editRatio: Math.round(editRatio(original, copied) * 1000) / 1000 };
+        const edited = copied !== original;
+        event = {
+          type: "copy", id, at, edited, editRatio: Math.round(editRatio(original, copied) * 1000) / 1000,
+          // The edited text is the best few-shot example and refinement signal. Stored locally only.
+          ...(edited ? { copied: copied.slice(0, 20000) } : {}),
+        };
       } else if (body.type === "regenerate") {
         event = { type: "regenerate", id, at };
       } else {
@@ -152,6 +183,9 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/api/stats") {
       return send(res, 200, { file: events.file, ...summarize(await events.readAll()) });
+    }
+    if (req.method === "GET" && path === "/api/metrics") {
+      return send(res, 200, computeMetrics(await events.readAll(), await instructions.load()));
     }
     if (path.startsWith("/api/")) return send(res, 404, { error: "Not found" });
     if (req.method === "GET") return serveStatic(req, res);

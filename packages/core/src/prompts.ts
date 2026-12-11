@@ -1,7 +1,7 @@
 import { PRINCIPLES_TEXT } from "./rules/principles.js";
 import { TEMPLATES } from "./rules/templates.js";
 import type { TargetProfile } from "./targets/profiles.js";
-import type { Analysis, TaskType } from "./types.js";
+import type { Analysis, FewShotExample, TaskType } from "./types.js";
 
 const TASK_TYPES = Object.keys(TEMPLATES).join(", ");
 
@@ -44,7 +44,7 @@ ${target.maxWords ? `Keep the prompt under about ${target.maxWords} words.\n` : 
 ${target.style.map((s) => `- ${s}`).join("\n")}`;
 }
 
-export function composeSystem(analysis: Analysis, target: TargetProfile): string {
+export function composeSystem(analysis: Analysis, target: TargetProfile, guidance?: string): string {
   return `You are an expert prompt engineer. Turn a person's rough request into the best possible prompt
 for them to paste into an AI tool. Write the prompt in the person's voice, addressed to the AI tool.
 Do not answer the request yourself.
@@ -57,7 +57,7 @@ ${sectionsFor(analysis.taskType)}
 ${targetText(target)}
 
 ${analysis.needsReasoning ? "This task benefits from step-by-step reasoning: ask the tool to think through the problem before answering." : "Do not add step-by-step reasoning instructions; the task does not need them."}
-
+${guidance?.trim() ? `\nExtra rules learned from this person's feedback (follow them unless they conflict with the request):\n${guidance.trim()}\n` : ""}
 Respond in exactly this form:
 <prompt>
 ...the finished prompt...
@@ -67,11 +67,25 @@ Respond in exactly this form:
 </notes>`;
 }
 
-export function composeUser(input: string, analysis: Analysis, answers: Record<string, string>, context?: string): string {
+export function composeUser(
+  input: string,
+  analysis: Analysis,
+  answers: Record<string, string>,
+  context?: string,
+  examples: FewShotExample[] = [],
+): string {
   const qa = analysis.questions
     .map((q) => `- ${q.question}\n  Answer: ${answers[q.id] ?? q.defaultAnswer}`)
     .join("\n");
-  return `<original_request>
+  const shots = examples.length
+    ? `<examples>
+These are past requests and the prompts this person was happy with. Match their quality and style, not their content.
+${examples.map((e, i) => `<example index="${i + 1}">\n<request>\n${e.input}\n</request>\n<good_prompt>\n${e.prompt}\n</good_prompt>\n</example>`).join("\n")}
+</examples>
+
+`
+    : "";
+  return `${shots}<original_request>
 ${input}
 </original_request>
 

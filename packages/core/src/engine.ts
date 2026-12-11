@@ -98,11 +98,13 @@ export class PromptEngine {
       for (const q of analysis.questions) answers[q.id] = q.defaultAnswer;
     }
 
+    const examples = typeof options.examples === "function" ? options.examples(analysis) : options.examples ?? [];
+
     step("compose");
     const composed = parseTagged(
       await this.provider.complete({
-        system: composeSystem(analysis, target),
-        messages: [{ role: "user", content: composeUser(trimmed, analysis, answers, options.context) }],
+        system: composeSystem(analysis, target, options.guidance),
+        messages: [{ role: "user", content: composeUser(trimmed, analysis, answers, options.context, examples) }],
       }),
     );
     let prompt = composed.prompt;
@@ -161,6 +163,7 @@ export class PromptEngine {
       notes: [...new Set(notes)],
       before: scorePrompt(trimmed),
       after: scorePrompt(prompt),
+      ...(examples.length ? { examples } : {}),
       ...(selfCheck ? { selfCheck } : {}),
     };
   }

@@ -21,15 +21,34 @@ export interface ImproveEvent {
   /** Self-check loop, when it ran: steps taken and revisions kept. */
   selfCheckSteps?: number;
   selfCheckRevisions?: number;
+  /** Instruction version used to write the prompt (missing on old events: treat as "v1"). */
+  instructionVersion?: string;
+  /** Ids of past runs shown to the writer as few-shot examples. */
+  exampleIds?: string[];
+}
+
+/** Rubric score for an improve run, written in the background after the response. */
+export interface ScoreEvent {
+  type: "score";
+  id: string;
+  at: string;
+  /** 1-5 per dimension. */
+  scores: Record<string, number>;
+  /** Mean of the dimensions, 1-5. */
+  mean: number;
+  /** Same as mean on a 0-100 scale. */
+  total: number;
+  comment: string;
+  judge: string;
 }
 
 /** Feedback about an improve run, sent by the web app. */
 export type FeedbackEvent =
   | { type: "rating"; id: string; at: string; value: 1 | -1; note?: string }
-  | { type: "copy"; id: string; at: string; edited: boolean; editRatio: number }
+  | { type: "copy"; id: string; at: string; edited: boolean; editRatio: number; /** The edited text, only when edited. */ copied?: string }
   | { type: "regenerate"; id: string; at: string };
 
-export type AppEvent = ImproveEvent | FeedbackEvent;
+export type AppEvent = ImproveEvent | FeedbackEvent | ScoreEvent;
 
 export interface UsageStats {
   prompts: number;

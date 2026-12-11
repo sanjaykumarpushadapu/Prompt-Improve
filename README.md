@@ -32,6 +32,8 @@ Production-style: `npm run build && npm start` serves the built React app and th
 | `OLLAMA_HOST` | Local Ollama, default `http://localhost:11434` |
 | `PORT`, `HOST` | API server address |
 | `EVENTS_FILE` | Where the feedback log is written (default `data/events.jsonl`) |
+| `INSTRUCTIONS_FILE` | Learned instruction versions (default `data/instructions.json`) |
+| `RUBRIC_SCORING` | `on` (default) grades every prompt in the background with one extra model call; `off` disables it |
 
 ### Use your Claude Pro/Max plan (no API key)
 
@@ -73,6 +75,24 @@ Edit `packages/core/src/rules/*.ts` and `packages/core/src/targets/profiles.ts` 
 
 - Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. The sidebar shows your usage stats.
 - `npm run eval` runs the 37 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. Add `--self-check` to run the cases with the self-check loop, then compare the average with a run without it. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
+
+## Self-improvement loop
+
+The app learns from your history without training any model. Everything stays in `data/` on your machine, and your prompts only go to the model provider you already use.
+
+- **Every request is stored**: the input, the improved prompt, the instruction version used, a background rubric score (clarity, context, constraints, output format, faithfulness, each 1–5), and your feedback (thumbs, copy as is, or your edited text).
+- **Few-shot examples**: each new prompt is written with up to 3 of your best past runs as examples. Your own edits count most, then 👍, then copied as is, then a high rubric score. 👎 runs are never used. Examples are picked for the same tool and task type first, then for variety, within about 1,500 tokens.
+- **Instruction refinement**: `npm run refine` reads the recent 👎, low-scored and edited runs, asks the model for a revised set of extra rules (a new instruction version), then writes prompts for held-out past requests with both versions and grades them. The new version is promoted only if its mean score is at least 0.1 higher and it wins more often than it loses. About 1 in 5 runs is held out and never used for examples or refinement. With fewer than 8 held-out requests it reports that and does not promote. Add `--with-eval-cases` to top up with `evals/cases.json`.
+- **Rollback**: `npm run versions` lists every version with its scores and why it was promoted or rejected. `npm run versions -- rollback` makes the previous version active again, and `npm run versions -- rollback v2` picks one.
+- **Metrics**: `npm run metrics` prints the average rubric score and 👍 rate per day and per version. The same data is at `GET /api/metrics`.
+
+Run the refinement job daily, for example with cron (`crontab -e`):
+
+```
+0 9 * * * cd ~/Projects/Prompt-Improve && npm run refine >> data/refine.log 2>&1
+```
+
+Cost: background scoring is one extra call per prompt. A refine run is about 1 call plus 5 per held-out request (up to 12 by default), so roughly 60 calls.
 
 ## Development
 
