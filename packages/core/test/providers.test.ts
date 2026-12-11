@@ -3,6 +3,33 @@ import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { test } from "node:test";
 import { AnthropicProvider, GitHubCopilotProvider, OllamaProvider, OpenAIProvider, createProvider } from "../src/providers/index.js";
+import { ClaudeCodeProvider } from "../src/providers/claude-code.js";
+import type { CompletionRequest } from "../src/types.js";
+
+test("HTTP providers serialize images as native multimodal content, not base64 text", async () => {
+  const req: CompletionRequest = {
+    system: "S",
+    messages: [{ role: "user", content: "Inspect this", images: [
+      { kind: "image", name: "screen.png", mediaType: "image/png", data: "aGk=" },
+    ] }],
+  };
+  const anthropic: any = {};
+  await new AnthropicProvider({ apiKey: "k", fetchImpl: fakeFetch({ content: [] }, anthropic) }).complete(req);
+  assert.deepEqual(anthropic.body.messages[0].content, [
+    { type: "text", text: "Inspect this" },
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "aGk=" } },
+  ]);
+  const openai: any = {};
+  await new OpenAIProvider({ apiKey: "k", fetchImpl: fakeFetch({ choices: [] }, openai) }).complete(req);
+  assert.deepEqual(openai.body.messages[1].content[1], {
+    type: "image_url", image_url: { url: "data:image/png;base64,aGk=" },
+  });
+  const ollama: any = {};
+  await new OllamaProvider({ fetchImpl: fakeFetch({ message: { content: "ok" } }, ollama) }).complete(req);
+  assert.deepEqual(ollama.body.messages[1], { role: "user", content: "Inspect this", images: ["aGk="] });
+  await assert.rejects(new GitHubCopilotProvider().complete(req), /does not support image attachments/);
+  await assert.rejects(new ClaudeCodeProvider().complete(req), /does not support image attachments/);
+});
 
 function fakeFetch(reply: unknown, seen: { url?: string; body?: any; headers?: any }) {
   return (async (url: string, init: any) => {

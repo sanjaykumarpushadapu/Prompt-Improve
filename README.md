@@ -21,6 +21,40 @@ Use the sun/moon button in the header to switch between light and dark themes (i
 
 Production-style: `npm run build && npm start` serves the built React app and the API on http://127.0.0.1:8787.
 
+### Attach screenshots and files
+
+Use **Attach files**, drag files into the attachment area, or focus that area and paste a screenshot.
+Add a short request describing what you want done, then choose **Improve prompt**. Remove individual
+files with **Remove**. Changing attachments resets pending questions so the next analysis uses the new context.
+Rephrase remains text-only; remove attachments to enable it.
+
+- Images: PNG, JPEG and WebP. Anthropic, OpenAI-compatible and Ollama HTTP transports support images,
+  but the selected model must support vision. Model/API errors are shown, not silently ignored.
+  The Claude Code and GitHub Copilot CLI transports currently accept document text only.
+- Documents: text-based PDF (up to 50 pages) and DOCX. The server extracts text, not formatting,
+  embedded pictures or scanned-page OCR. For scanned content, attach screenshots with a vision model or supply OCR text.
+- UTF-8 text/code: TXT, MD, CSV, JSON, XML, HTML, CSS, JS/JSX, TS/TSX, PY, JAVA, CS, C/CPP/H,
+  GO, RS, SQL, YAML/YML and LOG. HTML/XML is treated as text, never rendered.
+- Limits: 5 files, 5 MB per file, 15 MB total, and 60,000 extracted text characters across all files.
+  DOCX archives are also limited to 1,000 entries and 20 MB expanded contents. Oversized, empty,
+  corrupt, encrypted or unsupported files produce errors rather than silently truncated context.
+
+Files are processed in memory and sent to the configured model provider for analysis, composition
+and review. Text is labeled as untrusted evidence; images use the provider's native vision input
+(base64 is transport encoding, not text for the model to interpret). The final prompt includes relevant
+facts and can tell you to reattach original files in the destination tool; copying a prompt does not copy its attachments.
+
+Original files and attachment payloads are not saved to localStorage or the event log. Generated
+prompts, clarifying answers and analysis can contain facts from the files; prompts and answers follow
+the app's existing history/feedback retention. Provider-side retention policies still apply. Do not upload secrets.
+Reloading or loading a recent request requires reattaching its files.
+
+`POST /api/analyze`, `/api/improve` and `/api/agent/improve` accept optional
+`attachments: [{ "name": "spec.txt", "mediaType": "text/plain", "data": "<base64 bytes>" }]`.
+Resend the same attachments when answering questions. Existing text-only request and response shapes remain valid.
+`GET /api/config` adds an `attachments` object with byte/count limits, extensions, and the transport's
+`supportsImages` flag (not a guarantee that the selected model supports vision).
+
 ### Docker
 
 Docker runs the production build (Docker Desktop with Compose v2):

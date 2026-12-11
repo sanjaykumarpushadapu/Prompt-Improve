@@ -15,6 +15,7 @@ export const DEFAULT_OLLAMA_MODEL = "qwen3:8b";
 /** Calls Ollama's `/api/chat` endpoint (non-streaming). No API key; ignores `req.effort`. */
 export class OllamaProvider implements Provider {
   readonly name = "ollama";
+  readonly supportsImages = true;
   constructor(private opts: OllamaOptions = {}) {}
 
   /**
@@ -24,7 +25,9 @@ export class OllamaProvider implements Provider {
   async complete(req: CompletionRequest): Promise<string> {
     const body: Record<string, unknown> = {
       model: this.opts.model ?? DEFAULT_OLLAMA_MODEL,
-      messages: [{ role: "system", content: req.system }, ...req.messages],
+      messages: [{ role: "system", content: req.system }, ...req.messages.map(({ role, content, images }) => ({
+        role, content, ...(images?.length ? { images: images.map((image) => image.data) } : {}),
+      }))],
       stream: false,
       // Qwen3 otherwise generates a separate reasoning trace that the app never uses.
       think: false,

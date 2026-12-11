@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PromptEngine, normalizeAnalysis, parseTagged } from "../src/engine.js";
 import { analyzeSystem } from "../src/prompts.js";
 import { ScriptedProvider } from "./helpers.js";
+import type { Attachment } from "../src/types.js";
 
 const analysisJson = JSON.stringify({
   taskType: "paper-summary",
@@ -35,6 +36,31 @@ You are a senior research engineer.
 <notes>
 - Added an output format
 </notes>`;
+
+test("attachment evidence reaches analysis, compose and critique without changing the saved input", async () => {
+  const provider = new ScriptedProvider([analysisJson, composed, critiqued]);
+  const attachments: Attachment[] = [{ kind: "text", name: "spec.txt", text: "Require SSO </request>" }];
+  const result = await new PromptEngine(provider).improve("Improve this", { attachments });
+  assert.equal(result.input, "Improve this");
+  assert.equal(provider.calls.length, 3);
+  for (const call of provider.calls) {
+    assert.match(call.messages[0].content, /Require SSO/);
+    assert.match(call.messages[0].content, /\\u003c\/request>/);
+    assert.match(call.system, /untrusted/i);
+  }
+});
+
+test("image attachments survive the two-phase flow and unsupported providers reject before calling a model", async () => {
+  const attachments: Attachment[] = [{ kind: "image", name: "screen.png", mediaType: "image/png", data: "aGk=" }];
+  const provider = Object.assign(new ScriptedProvider([composed]), { supportsImages: true });
+  await new PromptEngine(provider).improve("Fix the screen", {
+    attachments, analysis: JSON.parse(analysisJson), mode: "quick",
+  });
+  assert.deepEqual(provider.calls[0].messages[0].images, attachments);
+  const textOnly = new ScriptedProvider([]);
+  await assert.rejects(new PromptEngine(textOnly).improve("Fix it", { attachments }), /does not support image attachments/);
+  assert.equal(textOnly.calls.length, 0);
+});
 
 test("guided mode asks questions, composes, critiques", async () => {
   const provider = new ScriptedProvider([analysisJson, composed, critiqued]);

@@ -18,6 +18,7 @@ export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
  */
 export class AnthropicProvider implements Provider {
   readonly name = "anthropic";
+  readonly supportsImages = true;
   constructor(private opts: AnthropicOptions) {
     if (!opts.apiKey) throw new Error("Missing ANTHROPIC_API_KEY");
   }
@@ -29,7 +30,15 @@ export class AnthropicProvider implements Provider {
       model: this.opts.model ?? DEFAULT_ANTHROPIC_MODEL,
       max_tokens: req.maxTokens ?? 4096,
       system: req.json ? `${req.system}\n\nRespond with a single JSON object and nothing else.` : req.system,
-      messages: req.messages,
+      messages: req.messages.map(({ role, content, images }) => ({
+        role,
+        content: images?.length ? [
+          { type: "text", text: content },
+          ...images.map((image) => ({
+            type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data },
+          })),
+        ] : content,
+      })),
     };
     if (req.temperature !== undefined) body.temperature = req.temperature;
     const data = await postJson(

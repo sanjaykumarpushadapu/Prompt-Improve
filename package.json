@@ -12,7 +12,7 @@
     "dev": "npm run build -w @prompt-improver/core && node scripts/dev.mjs",
     "build": "npm run build -w @prompt-improver/core && npm run build -w @prompt-improver/server -w @prompt-improver/web",
     "start": "node apps/server/dist/index.js",
-    "test": "npm test -w @prompt-improver/core",
+    "test": "npm run build -w @prompt-improver/core && npm test -w @prompt-improver/core -w @prompt-improver/server",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p apps/server --noEmit && tsc -p apps/web",
     "eval": "npm run build -w @prompt-improver/core && node scripts/eval.mjs",
     "refine": "npm run build -w @prompt-improver/core && node scripts/learn.mjs refine",

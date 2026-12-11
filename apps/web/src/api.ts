@@ -24,7 +24,13 @@ export interface Config {
   healthy: boolean;
   keys: { anthropic: boolean; openai: boolean };
   targets: { id: string; label: string }[];
+  attachments: {
+    maxFiles: number; maxFileBytes: number; maxTotalBytes: number;
+    extensions: string[]; supportsImages: boolean;
+  };
 }
+/** Transient upload payload; never persisted in browser history. */
+export interface UploadAttachment { name: string; mediaType: string; data: string }
 /** Engine depth: "quick" skips clarifying questions and the critique pass; "guided" and "expert" run both. */
 export type Mode = "quick" | "guided" | "expert";
 /** One edit made by the proofreader, classified by kind. */
@@ -78,8 +84,8 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 /** Typed client for the local API server; one method per route. Keys stay server-side. */
 export const api = {
   config: () => call<Config>("/api/config"),
-  analyze: (b: { input: string; mode: Mode; context?: string }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
-  improve: (b: { input: string; mode: Mode; context?: string; analysis?: Analysis; answers?: Record<string, string> }, signal?: AbortSignal) =>
+  analyze: (b: { input: string; mode: Mode; context?: string; attachments?: UploadAttachment[] }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
+  improve: (b: { input: string; mode: Mode; context?: string; attachments?: UploadAttachment[]; analysis?: Analysis; answers?: Record<string, string> }, signal?: AbortSignal) =>
     call<ImproveResult>("/api/improve", b, signal),
   rephraseText: (text: string, signal?: AbortSignal) =>
     call<RephraseResult>("/api/proofread", { text, rephrase: true }, signal),
@@ -87,3 +93,20 @@ export const api = {
   /** Fire-and-forget: feedback must never block or break the UI. */
   feedback: (b: Feedback) => { call("/api/feedback", b).catch(() => {}); },
 };
+
+/** Encode selected files only for a request; FileReader avoids large argument lists for binary data. */
+export async function encodeAttachments(files: File[]): Promise<UploadAttachment[] | undefined> {
+  if (!files.length) return undefined;
+  return Promise.all(files.map((file) => new Promise<UploadAttachment>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read an attachment. Remove it and try again."));
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return reject(new Error("Could not encode an attachment."));
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      const mediaType = extension === "png" ? "image/png" : extension === "jpg" || extension === "jpeg" ? "image/jpeg"
+        : extension === "webp" ? "image/webp" : file.type || "application/octet-stream";
+      resolve({ name: file.name, mediaType, data: reader.result.slice(reader.result.indexOf(",") + 1) });
+    };
+    reader.readAsDataURL(file);
+  })));
+}

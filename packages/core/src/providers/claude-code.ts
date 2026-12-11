@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { CompletionRequest, Provider } from "../types.js";
+import { assertImageSupport } from "../attachments.js";
 
 /** Settings for the Claude Code CLI provider. */
 export interface ClaudeCodeOptions {
@@ -28,7 +29,8 @@ export class ClaudeCodeProvider implements Provider {
    * `maxTokens`, `temperature` and `effort` are not passed to the CLI.
    * Rejects when the CLI is missing, times out, prints non-JSON output, or reports an error.
    */
-  complete(req: CompletionRequest): Promise<string> {
+  async complete(req: CompletionRequest): Promise<string> {
+    assertImageSupport(this, req.messages.some((message) => Boolean(message.images?.length)));
     const system = req.json ? `${req.system}\n\nRespond with a single JSON object and nothing else.` : req.system;
     // The CLI takes a single prompt on stdin, so earlier turns are flattened into one transcript.
     const prompt = req.messages.map((m) => (m.role === "user" ? m.content : `Assistant: ${m.content}`)).join("\n\n");

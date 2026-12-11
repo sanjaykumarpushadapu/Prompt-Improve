@@ -25,7 +25,19 @@ export type TargetId =
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  images?: ImageAttachment[];
 }
+
+/** Validated image bytes, encoded without a data-URL prefix. */
+export interface ImageAttachment {
+  kind: "image";
+  name: string;
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+}
+
+/** Extracted attachment context; raw documents never reach the engine. */
+export type Attachment = ImageAttachment | { kind: "text"; name: string; text: string };
 
 /** Reasoning effort levels a provider may support (Copilot CLI `--reasoning-effort`). */
 export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -47,6 +59,8 @@ export interface CompletionRequest {
 /** A model backend that powers the engine (Claude, OpenAI, Ollama, ...). `complete` returns the raw reply text. */
 export interface Provider {
   readonly name: string;
+  /** Transport capability only; the selected model must also support vision. */
+  readonly supportsImages?: boolean;
   complete(req: CompletionRequest): Promise<string>;
 }
 
@@ -105,6 +119,8 @@ export interface ImproveOptions {
   skipCritique?: boolean;
   /** Optional extra context such as page text or a code snippet. */
   context?: string;
+  /** Validated, in-memory evidence to use in all model steps. */
+  attachments?: Attachment[];
   onStep?: (step: PipelineStep, detail?: string) => void;
   /** Reuse an analysis from an earlier analyze() call (skips the analyze step). */
   analysis?: Analysis;

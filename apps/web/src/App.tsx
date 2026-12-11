@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Analysis, type Config, type ImproveResult, type RephraseResult, type UsageStats } from "./api";
+import { api, encodeAttachments, type Analysis, type Config, type ImproveResult, type RephraseResult, type UsageStats } from "./api";
+import { AttachmentInput } from "./components/AttachmentInput";
 import { RephraseCard } from "./components/RephraseCard";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Alert, Button, Card, Elapsed, Field, Spinner, TextArea, TextInput } from "./components/ui";
@@ -63,6 +64,7 @@ export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState("");
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
   // User preference persisted in localStorage: `pi.ask` (ask clarifying questions first, default on).
   const [askFirst, setAskFirst] = useState(localStorage.getItem("pi.ask") !== "no");
   const [rephraseResult, setRephraseResult] = useState<RephraseResult | null>(null);
@@ -164,7 +166,9 @@ export default function App() {
     setStage("composing");
     try {
       const startedAt = performance.now();
-      const r = await api.improve({ input, mode, analysis: a, answers: ans }, controller.signal);
+      const uploads = await encodeAttachments(attachments);
+      if (controller.signal.aborted) return;
+      const r = await api.improve({ input, mode, analysis: a, answers: ans, attachments: uploads }, controller.signal);
       // Stale-request guard: drop the response if it was cancelled or superseded meanwhile.
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
@@ -200,12 +204,15 @@ export default function App() {
     activeRequestRef.current = controller;
     // Clear output from any previous run (improve or rephrase).
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
+    setAnalysis(null); setAnswers({});
     analyzeMsRef.current = 0;
     if (!askFirst) return compose();
     setStage("analyzing");
     try {
       const startedAt = performance.now();
-      const { analysis: a } = await api.analyze({ input, mode }, controller.signal);
+      const uploads = await encodeAttachments(attachments);
+      if (controller.signal.aborted) return;
+      const { analysis: a } = await api.analyze({ input, mode, attachments: uploads }, controller.signal);
       // Stale-request guard, same as in compose().
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       analyzeMsRef.current = performance.now() - startedAt;
@@ -228,7 +235,7 @@ export default function App() {
    * Clears any previous improve or rephrase output first; ignored while busy or when the input is blank.
    */
   async function startRephrase() {
-    if (!input.trim() || busy) return;
+    if (!input.trim() || busy || attachments.length) return;
     const controller = new AbortController();
     activeRequestRef.current = controller;
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
@@ -326,15 +333,19 @@ export default function App() {
    * Asks for confirmation before overwriting different, non-empty text.
    */
   function loadHistoryItem(item: HistoryItem) {
+    if (busy) return;
     if (input.trim() && input !== item.input && !window.confirm("Replace your current text with this recent prompt?")) return;
     setInput(item.input);
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = null;
+    setAttachments([]);
     setStage("idle");
     setAnalysis(null);
     setAnswers({});
     setResult(null);
     setRephraseResult(null);
     setError("");
-    setAnnouncement("Recent prompt loaded.");
+    setAnnouncement("Recent prompt loaded. Reattach any files needed for this request.");
     focusInput();
   }
 
@@ -462,11 +473,11 @@ export default function App() {
                     onChange={(e) => {
                       const nextInput = e.target.value;
                       setInput(nextInput);
+                      setAnalysis(null);
+                      setAnswers({});
                       // Pending questions belong to the old text; drop them so the person re-analyzes.
                       if (stage === "questions") {
                         setStage("idle");
-                        setAnalysis(null);
-                        setAnswers({});
                         setAnnouncement("Text changed. Choose Improve prompt to analyze the updated request.");
                       }
                     }}
@@ -474,6 +485,24 @@ export default function App() {
                     placeholder="e.g. summarize this paper and tell me if it works for my project"
                   />
                 </Field>
+
+                <AttachmentInput
+                  files={attachments}
+                  policy={config?.attachments}
+                  disabled={busy}
+                  onChange={(files) => {
+                    activeRequestRef.current?.abort();
+                    activeRequestRef.current = null;
+                    setAttachments(files);
+                    setAnalysis(null);
+                    setAnswers({});
+                    setResult(null);
+                    setRephraseResult(null);
+                    setError("");
+                    setStage("idle");
+                    setAnnouncement("Attachments changed. Choose Improve prompt to analyze the updated context.");
+                  }}
+                />
 
                 {/* Options (persisted to pi.ask) on the left, actions on the right. */}
                 <div className="flex flex-wrap items-end gap-4">
@@ -501,9 +530,9 @@ export default function App() {
                         variant="secondary"
                         onClick={startRephrase}
                         loading={stage === "rephrasing"}
-                        disabled={!input.trim()}
+                        disabled={!input.trim() || attachments.length > 0}
                         className="shrink-0 whitespace-nowrap px-5"
-                        title="Fix spelling and grammar, then rephrase for clarity"
+                        title={attachments.length ? "Remove attachments to rephrase text, or choose Improve prompt" : "Fix spelling and grammar, then rephrase for clarity"}
                       >
                         {stage === "rephrasing" ? "Rephrasing..." : "Rephrase"}
                       </Button>
@@ -664,7 +693,7 @@ export default function App() {
                       {copied === "result" ? "Copied" : "Copy prompt"}
                     </Button>
                     <Button variant="ghost" onClick={regenerate}>Regenerate</Button>
-                    <Button variant="ghost" onClick={() => { setStage("idle"); setResult(null); setInput(""); focusInput(); }}>New prompt</Button>
+                    <Button variant="ghost" onClick={() => { setStage("idle"); setResult(null); setInput(""); setAttachments([]); setAnalysis(null); setAnswers({}); focusInput(); }}>New prompt</Button>
                     <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this prompt">
                       <span className="mr-1 text-sm text-zinc-600 dark:text-zinc-400">Was this useful?</span>
                       <RateButton up active={rating === 1} onClick={() => rate(1)} />

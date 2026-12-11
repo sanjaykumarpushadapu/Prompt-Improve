@@ -33,10 +33,13 @@ clarifying questions first, each with a default answer.
   - `src/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
 - `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
+  - `src/attachments.ts` validates in-memory uploads and extracts PDF/DOCX/UTF-8 text. Limits: 5 files, 5 MB each, 15 MB total, 60,000 extracted characters. No original files/payloads in logs.
+  - Analyze/improve accept optional base64 `attachments`; `/api/config` exposes limits and image transport support. Native images require a vision model through an HTTP provider; CLI providers reject images. Rephrase is text-only.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
   - `src/components/RephraseCard.tsx`, `src/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
+  - `src/components/AttachmentInput.tsx` – file selector, drop/paste area, transient file list and client validation.
   - `src/components/ThemeToggle.tsx`, `src/theme/ThemeProvider.tsx` – dark/light theme (class `dark` on `<html>`, saved in `localStorage` key `pi.theme`).
   - `src/styles.css` – Tailwind import, `@custom-variant dark`, design tokens in `@theme` (`accent-*` colours, `rounded-card`, `shadow-card`).
   - `src/api.ts` – fetch client; its types mirror core types by hand (no Node imports in the browser bundle).
@@ -58,7 +61,7 @@ clarifying questions first, each with a default answer.
 | Build all | `npm run build` | core → server + web |
 | Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
 | Docker production | `docker compose up --build` | Reads `.env` (default: host Ollama with `qwen3:8b`) and serves the production build on http://localhost:8788 |
-| Tests | `npm test` | Core tests only, no network or API keys needed |
+| Tests | `npm test` | Core and server tests; fake providers only, no model network calls or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |
 | Refine | `npm run refine` | Daily job; calls the model (~60 calls). Flags: `--with-eval-cases`, `--min-heldout 8`, `--margin 0.1`, `--judge <provider>` |
@@ -69,7 +72,7 @@ clarifying questions first, each with a default answer.
 - After changing `packages/core/src`, rebuild core (`npm run build -w @prompt-improver/core`) before the server sees it. `npm run dev` does this once at start.
 - TODO: no linter or formatter is configured (no ESLint/Prettier config found). Ask before adding one.
 - TODO: no CI workflow exists in the repo.
-- TODO: there are no tests for `apps/web` or `apps/server`.
+- TODO: there are no unit tests for `apps/web`; verify UI behavior in the browser. Server tests cover attachment processing and routes.
 
 ## Code style and conventions
 

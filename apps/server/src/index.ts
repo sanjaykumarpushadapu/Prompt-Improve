@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ATTACHMENT_LIMITS, AttachmentError, processAttachments } from "./attachments.js";
 import {
   PromptEngine,
   TARGETS,
@@ -26,6 +27,7 @@ import {
   type Analysis,
   type Mode,
   type TargetId,
+  type Attachment,
 } from "@prompt-improver/core";
 
 // Load .env before reading any setting below; returns the path of the file used, or undefined.
@@ -49,15 +51,17 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 /**
  * Read and parse a JSON request body. An empty body becomes `{}`.
- * @throws When the body exceeds ~2 MB or is not valid JSON; the route handler's catch turns
- * that into a 500 error response.
+ * The default limit is 2 MB; attachment routes allow 22 MB for base64 expansion.
+ * @throws A 413 error for oversized bodies, or a parse error for invalid JSON.
  */
-async function readBody(req: IncomingMessage): Promise<any> {
+async function readBody(req: IncomingMessage, maxBytes = 2_000_000): Promise<any> {
+  req.setEncoding("utf8");
   let data = "";
+  let bytes = 0;
   for await (const chunk of req) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > maxBytes) throw new AttachmentError("Request too large", 413);
     data += chunk;
-    // Stop reading early so a huge upload cannot exhaust memory.
-    if (data.length > 2_000_000) throw new Error("Request too large");
   }
   return data ? JSON.parse(data) : {};
 }
@@ -132,6 +136,15 @@ const AGENT_MANIFEST = {
           mode: { type: "string", enum: ["quick", "guided", "expert"] },
           clarify: { type: "string", enum: ["ask", "use_defaults", "never"], default: "use_defaults" },
           context: { type: "string" },
+          attachments: {
+            type: "array", maxItems: ATTACHMENT_LIMITS.maxFiles,
+            description: "In-memory files: 5 MB each, 15 MB total. Resend on clarification requests.",
+            items: {
+              type: "object",
+              properties: { name: { type: "string" }, mediaType: { type: "string" }, data: { type: "string", contentEncoding: "base64" } },
+              required: ["name", "mediaType", "data"],
+            },
+          },
           answers: { type: "object", additionalProperties: { type: "string" } },
         },
         required: ["input"],
@@ -181,8 +194,11 @@ const AGENT_ROUTE_ALIASES: Record<string, string> = {
  * Called per request, so a misconfigured provider fails that request instead of server startup.
  * @throws When the provider is misconfigured (for example a missing API key).
  */
-function engineFor() {
+function engineFor(attachments: Attachment[] = []) {
   const provider = createProvider();
+  if (attachments.some((attachment) => attachment.kind === "image") && !provider.supportsImages) {
+    throw new AttachmentError(`${provider.name} does not support image attachments. Use a vision-capable HTTP model or attach document text.`);
+  }
   const target = PROVIDER_TARGETS[provider.name] ?? "generic";
   return { provider, engine: new PromptEngine(provider), target };
 }
@@ -234,9 +250,11 @@ const server = createServer(async (req, res) => {
       let provider = process.env.PROMPT_PROVIDER || "ollama";
       let setupError: string | null = null;
       let healthy = false;
+      let supportsImages = false;
       try {
         const configuredProvider = createProvider();
         provider = configuredProvider.name;
+        supportsImages = configuredProvider.supportsImages === true;
         // Ollama runs as a separate local service, so probe it (3 s timeout); hosted and CLI
         // providers count as healthy once they are configured.
         if (provider === "ollama") {
@@ -258,6 +276,7 @@ const server = createServer(async (req, res) => {
         provider,
         setupError,
         healthy,
+        attachments: { ...ATTACHMENT_LIMITS, supportsImages },
         model: process.env.PROMPT_MODEL || null,
         keys: { anthropic: Boolean(process.env.ANTHROPIC_API_KEY), openai: Boolean(process.env.OPENAI_API_KEY) },
         targets: TARGET_IDS.map((id) => ({ id, label: TARGETS[id].label })),
@@ -276,10 +295,11 @@ const server = createServer(async (req, res) => {
     // POST /api/analyze: one model call that classifies the request and drafts clarifying questions
     // (none in quick mode, up to 3 otherwise). Returns `{ analysis }`; provider or model errors give 500.
     if (req.method === "POST" && apiPath === "/api/analyze") {
-      const body = await readBody(req);
+      const body = await readBody(req, 22 * 1024 * 1024);
       const mode = (body.mode ?? "guided") as Mode;
-      const { engine } = engineFor();
-      const analysis = await engine.analyze(String(body.input ?? ""), mode === "quick" ? 0 : 3, body.context || undefined);
+      const attachments = await processAttachments(body.attachments);
+      const { engine } = engineFor(attachments);
+      const analysis = await engine.analyze(String(body.input ?? ""), mode === "quick" ? 0 : 3, body.context || undefined, attachments);
       return send(res, 200, { analysis });
     }
     // POST /api/improve and /api/agent/improve: run the full pipeline and return the improved prompt
@@ -287,7 +307,8 @@ const server = createServer(async (req, res) => {
     // `needs_input` with questions (clarify "ask") or 400 `invalid_argument`; other failures give 500.
     // Several model calls per request, plus one background rubric call when RUBRIC_SCORING is on.
     if (req.method === "POST" && apiPath === "/api/improve") {
-      const body = await readBody(req);
+      const body = await readBody(req, 22 * 1024 * 1024);
+      const attachments = await processAttachments(body.attachments);
       const started = Date.now();
       // Agent input validation. The web app is trusted to send well-formed bodies, so these checks
       // only apply to agent routes.
@@ -320,7 +341,7 @@ const server = createServer(async (req, res) => {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "input must be a non-empty string." } });
       }
       const input = String(body.input ?? "");
-      const { provider, engine, target: providerTarget } = engineFor();
+      const { provider, engine, target: providerTarget } = engineFor(attachments);
       // Only agents may override the target; the web app always uses the provider's target.
       const selectedTarget = agentRoute && typeof body.target === "string" && isTargetId(body.target) ? body.target : providerTarget;
       let analysis = body.analysis as Analysis | undefined;
@@ -331,7 +352,7 @@ const server = createServer(async (req, res) => {
       if (agentRoute && clarification === "ask") {
         analysis = analysis
           ? normalizeAnalysis(analysis, mode === "quick" ? 0 : 3)
-          : await engine.analyze(input, mode === "quick" ? 0 : 3, body.context || undefined);
+          : await engine.analyze(input, mode === "quick" ? 0 : 3, body.context || undefined, attachments);
         const hasAnswers = answers && Object.values(answers).some((answer) => answer.trim().length > 0);
         if (analysis.questions.length > 0 && !hasAnswers) {
           return send(res, 200, { status: "needs_input", analysis, questions: analysis.questions });
@@ -346,6 +367,7 @@ const server = createServer(async (req, res) => {
         target: selectedTarget,
         mode,
         context: body.context || undefined,
+        attachments,
         analysis,
         answers,
         guidance: version?.guidance || undefined,
@@ -382,6 +404,7 @@ const server = createServer(async (req, res) => {
     // `id` (web) or the agent envelope; agent callers get 400 `invalid_argument` for bad types.
     if (req.method === "POST" && apiPath === "/api/proofread") {
       const body = await readBody(req);
+      if (body.attachments !== undefined) throw new AttachmentError("Rephrase accepts text only. Use Improve prompt for attachments.");
       if (agentRoute && (typeof body.text !== "string" || (body.rephrase !== undefined && typeof body.rephrase !== "boolean"))) {
         return send(res, 400, { status: "failed", error: { code: "invalid_argument", message: "text must be a string and rephrase must be a boolean." } });
       }

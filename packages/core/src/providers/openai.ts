@@ -19,6 +19,7 @@ export const DEFAULT_OPENAI_MODEL = "gpt-5";
  */
 export class OpenAIProvider implements Provider {
   readonly name = "openai";
+  readonly supportsImages = true;
   constructor(private opts: OpenAIOptions) {
     if (!opts.apiKey) throw new Error("Missing OPENAI_API_KEY");
   }
@@ -29,7 +30,15 @@ export class OpenAIProvider implements Provider {
     // reasoning models require instead of `max_tokens`.
     const body: Record<string, unknown> = {
       model: this.opts.model ?? DEFAULT_OPENAI_MODEL,
-      messages: [{ role: "system", content: req.system }, ...req.messages],
+      messages: [{ role: "system", content: req.system }, ...req.messages.map(({ role, content, images }) => ({
+        role,
+        content: images?.length ? [
+          { type: "text", text: content },
+          ...images.map((image) => ({
+            type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` },
+          })),
+        ] : content,
+      }))],
       max_completion_tokens: req.maxTokens ?? 4096,
     };
     if (req.json) body.response_format = { type: "json_object" };

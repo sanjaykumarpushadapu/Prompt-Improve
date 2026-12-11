@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CompletionRequest, Provider, ReasoningEffort } from "../types.js";
+import { assertImageSupport } from "../attachments.js";
 
 /** Shared error for a missing CLI (spawn ENOENT or a launcher exiting with 127). */
 const CLI_UNAVAILABLE = "GitHub Copilot CLI is not installed or not on PATH. Install it or set COPILOT_CLI_PATH to the native executable.";
@@ -36,6 +37,7 @@ export class GitHubCopilotProvider implements Provider {
    * Rejects on a missing CLI, timeout, non-zero exit, stdin failure or empty output.
    */
   async complete(req: CompletionRequest): Promise<string> {
+    assertImageSupport(this, req.messages.some((message) => Boolean(message.images?.length)));
     const system = req.json ? `${req.system}\n\nRespond with a single JSON object and nothing else.` : req.system;
     // The CLI has no separate system/message inputs, so the whole conversation is sent as one JSON document.
     // Escape @ so the CLI cannot interpret user text as a local file attachment.

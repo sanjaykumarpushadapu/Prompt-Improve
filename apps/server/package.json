@@ -6,7 +6,13 @@
   "scripts": {
     "build": "tsc -p .",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --import tsx --test test/*.test.ts"
   },
-  "dependencies": { "@prompt-improver/core": "0.1.0" }
+  "dependencies": {
+    "@prompt-improver/core": "0.1.0",
+    "jszip": "^3.10.1",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^4.10.38"
+  }
 }

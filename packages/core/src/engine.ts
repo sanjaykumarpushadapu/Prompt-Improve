@@ -1,9 +1,10 @@
 import { parseJsonObject } from "./json.js";
+import { assertImageSupport, withAttachments } from "./attachments.js";
 import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
 import { scorePrompt } from "./score.js";
 import { TARGETS } from "./targets/profiles.js";
-import type { Analysis, ImproveOptions, ImproveResult, Provider, TaskType } from "./types.js";
+import type { Analysis, Attachment, ImproveOptions, ImproveResult, Provider, TaskType } from "./types.js";
 
 /**
  * Parse a <prompt>...</prompt><notes>...</notes> response.
@@ -65,15 +66,14 @@ export class PromptEngine {
    * Extra context is truncated to 4000 characters to keep this cheap call small.
    * @throws Error when the model reply contains no parseable JSON object.
    */
-  async analyze(input: string, maxQuestions = 3, context?: string): Promise<Analysis> {
+  async analyze(input: string, maxQuestions = 3, context?: string, attachments: Attachment[] = []): Promise<Analysis> {
+    assertImageSupport(this.provider, attachments.some((attachment) => attachment.kind === "image"));
     const text = await this.provider.complete({
-      system: analyzeSystem(maxQuestions),
-      messages: [
-        {
-          role: "user",
-          content: `<request>\n${input}\n</request>${context ? `\n<extra_context>\n${context.slice(0, 4000)}\n</extra_context>` : ""}`,
-        },
-      ],
+      ...withAttachments(
+        analyzeSystem(maxQuestions),
+        `<request>\n${input}\n</request>${context ? `\n<extra_context>\n${context.slice(0, 4000)}\n</extra_context>` : ""}`,
+        attachments,
+      ),
       json: true,
       maxTokens: 1500,
       // Classifying the request and picking questions is a simple JSON task; extra reasoning only adds latency.
@@ -91,6 +91,7 @@ export class PromptEngine {
   async improve(input: string, options: ImproveOptions = {}): Promise<ImproveResult> {
     const trimmed = input.trim();
     if (!trimmed) throw new Error("Input is empty: type what you want the AI to do.");
+    assertImageSupport(this.provider, Boolean(options.attachments?.some((attachment) => attachment.kind === "image")));
     const targetId = options.target ?? "generic";
     const target = TARGETS[targetId];
     if (!target) throw new Error(`Unknown target "${targetId}".`);
@@ -105,7 +106,7 @@ export class PromptEngine {
       analysis = normalizeAnalysis(options.analysis, maxQuestions);
     } else {
       step("analyze");
-      analysis = await this.analyze(trimmed, maxQuestions, options.context);
+      analysis = await this.analyze(trimmed, maxQuestions, options.context, options.attachments);
     }
 
     // Answer sources, in priority order: answers passed in, an interactive callback, then defaults.
@@ -133,8 +134,11 @@ export class PromptEngine {
     step("compose");
     const composed = parseTagged(
       await this.provider.complete({
-        system: composeSystem(analysis, target, options.guidance),
-        messages: [{ role: "user", content: composeUser(trimmed, analysis, answers, options.context, examples) }],
+        ...withAttachments(
+          composeSystem(analysis, target, options.guidance),
+          composeUser(trimmed, analysis, answers, options.context, examples),
+          options.attachments,
+        ),
       }),
     );
     let prompt = composed.prompt;
@@ -146,8 +150,7 @@ export class PromptEngine {
       step("critique");
       const revised = parseTagged(
         await this.provider.complete({
-          system: critiqueSystem(target),
-          messages: [{ role: "user", content: critiqueUser(trimmed, prompt) }],
+          ...withAttachments(critiqueSystem(target), critiqueUser(trimmed, prompt), options.attachments),
         }),
       );
       // An empty critique result means the reply was unusable: keep the composed draft rather than blanking it.
