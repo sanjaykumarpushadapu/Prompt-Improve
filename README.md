@@ -60,8 +60,12 @@ Resend the same attachments when answering questions. Existing text-only request
 Docker runs the production build (Docker Desktop with Compose v2):
 
 ```bash
-docker compose up --build -d  # production app on http://localhost:8788
+docker compose up -d --build --force-recreate  # production app on http://localhost:8788
 ```
+
+Always use this full command after code changes. `--build` builds a new image from the current code, and
+`--force-recreate` replaces the running container, so the browser never shows an old build. Data in the
+`app-data` volume is kept. Hard-refresh the browser (Ctrl+F5) afterwards.
 
 Docker reads the same `.env` as `npm run dev` (provider, model, keys). Without a `.env` it uses Ollama with `qwen3:8b`.
 For Ollama it always connects to the Ollama on your machine through `host.docker.internal:11434`; set `PROMPT_MODEL` to use another model already installed there.

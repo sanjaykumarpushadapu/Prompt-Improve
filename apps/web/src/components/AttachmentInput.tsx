@@ -36,7 +36,6 @@ export function AttachmentInput({ files, policy, disabled, onChange }: {
       <div
         role="group"
         aria-label="Attachments: drop files or paste screenshots"
-        aria-describedby="attachment-help"
         tabIndex={disabled ? -1 : 0}
         onDragOver={(event) => { event.preventDefault(); }}
         onDrop={(event) => { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)); }}
@@ -65,15 +64,6 @@ export function AttachmentInput({ files, policy, disabled, onChange }: {
             event.target.value = "";
           }}
         />
-        <p id="attachment-help" className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
-          PNG, JPEG, WebP, PDF, DOCX, text/code. Up to 5 files, 5 MB each, 15 MB total.
-          {" "}Attachments apply to Improve prompt; Rephrase is text-only. Files are sent to the configured model provider.
-          {" "}Images require a vision-capable model.
-          {" "}Do not attach secrets. Original files are not saved; generated prompts may contain extracted facts.
-        </p>
-        {policy && !policy.supportsImages && (
-          <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">This provider supports document text only, not screenshots.</p>
-        )}
         {files.length > 0 && (
           <ul aria-label="Attached files" className="mt-3 flex flex-col gap-1">
             {files.map((file, index) => (

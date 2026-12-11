@@ -60,7 +60,7 @@ clarifying questions first, each with a default answer.
 | Dev | `npm run dev` | Builds core, then API on :8787 + Vite on http://localhost:5173 (proxies `/api`) |
 | Build all | `npm run build` | core → server + web |
 | Production | `npm start` | Serves API and built web app on http://127.0.0.1:8787 |
-| Docker production | `docker compose up --build` | Reads `.env` (default: host Ollama with `qwen3:8b`) and serves the production build on http://localhost:8788 |
+| Docker production | `docker compose up -d --build --force-recreate` | Always use this full command: builds a new image from the current code and replaces the running container (keeps the `app-data` volume). Reads `.env` (default: host Ollama with `qwen3:8b`) and serves the production build on http://localhost:8788 |
 | Tests | `npm test` | Core and server tests; fake providers only, no model network calls or API keys needed |
 | One test file | `cd packages/core && node --import tsx --test test/engine.test.ts` | |
 | Type check | `npm run typecheck` | core, server and web |
@@ -98,6 +98,7 @@ Follow what the existing code does:
 
 Always:
 - Run `npm test` and `npm run typecheck` before saying you're done.
+- When asked to build or run Docker, use `docker compose up -d --build --force-recreate` (never a bare `docker build` or `docker compose up` alone), so a new image is built and the running container is replaced. Then check http://localhost:8788 serves the new UI.
 - Keep `.env.example` and the README's `.env` table in sync when you add or rename a setting.
 - Keep existing features working: clarifying questions, target formatting derived from server-side `PROMPT_PROVIDER`, copy, history (`localStorage` key `pi.history`), theme toggle.
 
