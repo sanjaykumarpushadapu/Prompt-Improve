@@ -31,12 +31,13 @@ Rephrase remains text-only; remove attachments to enable it.
 - Images: PNG, JPEG and WebP. Anthropic, OpenAI-compatible and Ollama HTTP transports support images,
   but the selected model must support vision. Model/API errors are shown, not silently ignored.
   The Claude Code and GitHub Copilot CLI transports currently accept document text only.
-- Documents: text-based PDF (up to 50 pages) and DOCX. The server extracts text, not formatting,
+- Documents: text-based PDF (up to 50 pages), DOCX and PowerPoint PPTX (slide text and speaker notes,
+  up to 300 slides). Old binary .ppt files must be saved as .pptx first. The server extracts text, not formatting,
   embedded pictures or scanned-page OCR. For scanned content, attach screenshots with a vision model or supply OCR text.
 - UTF-8 text/code: TXT, MD, CSV, JSON, XML, HTML, CSS, JS/JSX, TS/TSX, PY, JAVA, CS, C/CPP/H,
   GO, RS, SQL, YAML/YML and LOG. HTML/XML is treated as text, never rendered.
 - Limits: 5 files, 5 MB per file, 15 MB total, and 60,000 extracted text characters across all files.
-  DOCX archives are also limited to 1,000 entries and 20 MB expanded contents. Oversized, empty,
+  DOCX and PPTX archives are also limited to 1,000 entries and 20 MB expanded contents. Oversized, empty,
   corrupt, encrypted or unsupported files produce errors rather than silently truncated context.
 
 Files are processed in memory and sent to the configured model provider for analysis, composition

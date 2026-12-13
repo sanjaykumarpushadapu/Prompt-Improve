@@ -33,7 +33,7 @@ clarifying questions first, each with a default answer.
   - `src/utils/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
 - `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
-  - `src/attachments.ts` validates in-memory uploads and extracts PDF/DOCX/UTF-8 text. Limits: 5 files, 5 MB each, 15 MB total, 60,000 extracted characters. No original files/payloads in logs.
+  - `src/attachments.ts` validates in-memory uploads and extracts PDF/DOCX/PPTX (slide text + speaker notes)/UTF-8 text. Limits: 5 files, 5 MB each, 15 MB total, 60,000 extracted characters. No original files/payloads in logs.
   - Analyze/improve accept optional base64 `attachments`; `/api/config` exposes limits and image transport support. Native images require a vision model through an HTTP provider; CLI providers reject images. Rephrase is text-only.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
   - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).

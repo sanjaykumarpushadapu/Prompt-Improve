@@ -22,7 +22,8 @@ export function AttachmentInput({ files, policy, disabled, onChange }: {
     if (next.reduce((sum, file) => sum + file.size, 0) > policy.maxTotalBytes) return setError("Attachments must total at most 15 MB.");
     for (const file of incoming) {
       const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-      if (!policy.extensions.includes(extension)) return setError("Unsupported file. Choose PNG, JPEG, WebP, PDF, DOCX, or a supported text/code file.");
+      if (extension === "ppt") return setError("Old .ppt files can't be read. Save it as .pptx in PowerPoint or Keynote, then attach that.");
+      if (!policy.extensions.includes(extension)) return setError("Unsupported file. Choose PNG, JPEG, WebP, PDF, DOCX, PPTX, or a supported text/code file.");
       if (!file.size) return setError("Empty files cannot be attached.");
       if (["png", "jpg", "jpeg", "webp"].includes(extension) && !policy.supportsImages) {
         return setError("This provider does not support image attachments. Switch to an HTTP provider with a vision-capable model.");

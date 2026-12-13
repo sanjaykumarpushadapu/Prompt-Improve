@@ -52,6 +52,25 @@ test("DOCX extracts paragraphs as text and rejects archive expansion bombs", asy
   await assert.rejects(processAttachments([file("bomb.docx", await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }))]), /expanded/);
 });
 
+test("PPTX extracts slide text and speaker notes in slide order; old PPT asks for PPTX", async () => {
+  const a = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const slide = (...paras: string[]) => `<p:sld ${a}><p:cSld><p:spTree><p:sp><p:txBody>${paras.map((t) => `<a:p><a:r><a:t>${t}</a:t></a:r></a:p>`).join("")}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>`;
+  const zip = new JSZip();
+  zip.file("ppt/slides/slide10.xml", slide("Rollout plan"));
+  zip.file("ppt/slides/slide2.xml", slide("Goals &amp; scope", "Ship SSO by Q3"));
+  zip.file("ppt/slides/_rels/slide2.xml.rels", '<Relationships><Relationship Id="rId2" Target="../notesSlides/notesSlide1.xml"/></Relationships>');
+  zip.file("ppt/notesSlides/notesSlide1.xml", `<p:notes ${a}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>2</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Mention the pilot team</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`);
+  const result = await processAttachments([file("deck.pptx", await zip.generateAsync({ type: "nodebuffer" }))]);
+  assert.deepEqual(result, [{ kind: "text", name: "deck.pptx", text: "Slide 1\nGoals & scope\nShip SSO by Q3\nSpeaker notes:\nMention the pilot team\n\nSlide 2\nRollout plan" }]);
+  const empty = new JSZip();
+  empty.file("ppt/presentation.xml", "<p:presentation/>");
+  await assert.rejects(processAttachments([file("empty.pptx", await empty.generateAsync({ type: "nodebuffer" }))]), /no slides/);
+  await assert.rejects(processAttachments([file("broken.pptx", "not a zip")]), /Could not read PPTX/);
+  await assert.rejects(processAttachments([file("old.ppt", "binary")]), /save it as \.pptx/);
+  zip.file("huge.txt", "x".repeat(21 * 1024 * 1024));
+  await assert.rejects(processAttachments([file("bomb.pptx", await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }))]), /expanded/);
+});
+
 test("PDF extracts actual page text and rejects corrupt documents", async () => {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
