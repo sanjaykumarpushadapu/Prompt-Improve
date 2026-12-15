@@ -147,3 +147,28 @@ test("reuses a given analysis and answers (web two-step flow)", async () => {
   assert.deepEqual(result.answers, { q1: "{{PASTE_PAPER_HERE}}", q2: "a RAG chatbot" });
   assert.match(provider.calls[0].messages[0].content, /a RAG chatbot/);
 });
+
+test("revise applies feedback to the current prompt in one call", async () => {
+  const provider = new ScriptedProvider(["<prompt>Summarize the paper in a table. {{PAPER}}</prompt><notes>- Asked for a table</notes>"]);
+  const engine = new PromptEngine(provider);
+  const result = await engine.revise("summarize this paper", "Summarize the paper.", "use a table", {
+    target: "claude",
+    answers: { q1: "a RAG chatbot" },
+  });
+  assert.equal(provider.calls.length, 1);
+  assert.match(provider.calls[0].system, /Revise the prompt so it follows the feedback/);
+  assert.match(provider.calls[0].messages[0].content, /<current_prompt>\nSummarize the paper\.\n<\/current_prompt>/);
+  assert.match(provider.calls[0].messages[0].content, /<feedback>\nuse a table\n<\/feedback>/);
+  assert.equal(result.prompt, "Summarize the paper in a table. {{PAPER}}");
+  assert.equal(result.input, "summarize this paper");
+  assert.deepEqual(result.answers, { q1: "a RAG chatbot" });
+  assert.ok(result.notes.includes("Asked for a table"));
+  assert.ok(result.notes.some((n) => n.includes("{{PAPER}}")));
+});
+
+test("revise rejects empty feedback and keeps nothing from an unusable reply", async () => {
+  const engine = new PromptEngine(new ScriptedProvider(["<notes>- nothing</notes>"]));
+  await assert.rejects(engine.revise("x", "p", "  "), /Feedback is empty/);
+  await assert.rejects(engine.revise("x", "", "shorter"), /no prompt to revise/);
+  await assert.rejects(engine.revise("x", "p", "shorter"), /no revised prompt/);
+});

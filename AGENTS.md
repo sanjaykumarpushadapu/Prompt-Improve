@@ -18,7 +18,7 @@ clarifying questions first, each with a default answer.
 ## Repository structure
 
 - `packages/core/` – the engine, no UI. Built with `tsc` to `dist/`; the server imports `@prompt-improver/core` from there.
-  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → adapt (`PromptEngine.improve`).
+  - `src/engine.ts` – pipeline: analyze → clarify → compose → critique → adapt (`PromptEngine.improve`); `PromptEngine.revise` rewrites a generated prompt from the person's feedback (one call + adapt).
   - The core package can be embedded directly; `GET /api/agent` lets other agents discover the server's HTTP tools.
   - `src/prompts.ts` – system prompts for each model call.
   - `src/rules/principles.ts`, `src/rules/templates.ts` – prompt-engineering rules and per-task templates (plain data).
@@ -32,11 +32,11 @@ clarifying questions first, each with a default answer.
   - `src/learn/` – self-improvement: `history.ts` (joins events into records, held-out split), `rubric.ts` (1–5 grader), `fewshot.ts` (example selection), `instructions.ts` (`InstructionStore`, versions, rollback), `refine.ts` (`runRefinement`), `metrics.ts`.
   - `src/utils/env.ts` – loads the nearest `.env` upward from the cwd.
   - `test/` – `node:test` tests; `helpers.ts` has `ScriptedProvider` (fake model).
-- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
+- `apps/server/` – `node:http` API (`GET /api/config`, `GET /api/agent`, `GET /api/stats`, `POST /api/score`, `/api/analyze`, `/api/improve`, `/api/revise`, `/api/proofread`, `/api/feedback`, plus agent tool routes under `/api/agent/`); also serves `apps/web/dist` in production. Keeps API keys out of the browser. Improve and rephrase runs get an `id` and are logged; feedback (rating, copy, regenerate) refers to an improve run's `id`.
   - `src/attachments.ts` validates in-memory uploads and extracts PDF/DOCX/PPTX (slide text + speaker notes)/UTF-8 text. Limits: 5 files, 5 MB each, 15 MB total, 60,000 extracted characters. No original files/payloads in logs.
   - Analyze/improve accept optional base64 `attachments`; `/api/config` exposes limits and image transport support. Native images require a vision model through an HTTP provider; CLI providers reject images. Rephrase is text-only.
 - `apps/web/` – React 19 + Vite + Tailwind CSS v4 UI.
-  - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app).
+  - `src/App.tsx` – the single page (header, editor and result column, recent-prompt disclosure at the right edge of the app). Every Improve run first reshapes the typed request through `/api/proofread` (rephrase on; a failed reshape falls back to the typed text), then analyzes/composes the reshaped text. Under the result, a feedback box calls `/api/revise` and can be repeated.
   - `src/components/ui.tsx` – shared `Button`, `Card`, `Field`, `TextArea`, `TextInput`, `Select`, `Alert`, `Spinner`, `ScoreBadge`.
   - `src/components/RephraseCard.tsx`, `src/lib/diff.ts` – rephrase result (side-by-side word diff, change list, copy JSON).
   - `src/components/AttachmentInput.tsx` – file selector, drop/paste area, transient file list and client validation.

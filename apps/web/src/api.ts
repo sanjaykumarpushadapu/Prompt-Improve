@@ -87,6 +87,11 @@ export const api = {
   analyze: (b: { input: string; mode: Mode; context?: string; attachments?: UploadAttachment[] }, signal?: AbortSignal) => call<{ analysis: Analysis }>("/api/analyze", b, signal),
   improve: (b: { input: string; mode: Mode; context?: string; attachments?: UploadAttachment[]; analysis?: Analysis; answers?: Record<string, string> }, signal?: AbortSignal) =>
     call<ImproveResult>("/api/improve", b, signal),
+  /** Rewrite a generated prompt from the person's feedback; returns a new run with its own `id`. */
+  revise: (b: {
+    id?: string; input: string; prompt: string; feedback: string; analysis?: Analysis;
+    answers?: Record<string, string>; attachments?: UploadAttachment[];
+  }, signal?: AbortSignal) => call<ImproveResult>("/api/revise", b, signal),
   rephraseText: (text: string, signal?: AbortSignal) =>
     call<RephraseResult>("/api/proofread", { text, rephrase: true }, signal),
   stats: () => call<UsageStats>("/api/stats"),

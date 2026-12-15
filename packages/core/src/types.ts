@@ -132,6 +132,21 @@ export interface ImproveOptions {
   examples?: FewShotExample[] | ((analysis: Analysis) => FewShotExample[]);
 }
 
+/** Options for `PromptEngine.revise`: everything is optional; the analysis and answers are echoed into the result. */
+export interface ReviseOptions {
+  target?: TargetId;
+  /** Analysis of the original request (from the earlier improve run). */
+  analysis?: Analysis;
+  /** Answers given to the clarifying questions of the earlier run. */
+  answers?: Record<string, string>;
+  /** Optional extra context such as page text or a code snippet. */
+  context?: string;
+  /** Validated, in-memory evidence, the same files used for the earlier run. */
+  attachments?: Attachment[];
+  /** Extra rules learned from feedback (the active instruction version). */
+  guidance?: string;
+}
+
 /** A past request and the prompt made from it, used as a style example for the compose step. */
 export interface FewShotExample {
   id: string;

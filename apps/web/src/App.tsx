@@ -7,10 +7,12 @@ import { Alert, Button, Card, Elapsed, Field, Spinner, TextArea, TextInput } fro
 
 /**
  * UI state machine for the single page:
- * idle → analyzing → questions → composing → done (improve flow), or idle → rephrasing → rephrased.
- * Cancel and errors return to idle (or questions, if a compose fails after questions were shown).
+ * idle → reshaping → analyzing → questions → composing → done (improve flow), done → revising → done
+ * (feedback loop), or idle → rephrasing → rephrased.
+ * Cancel and errors return to idle (or questions, if a compose fails after questions were shown; or done,
+ * if a revise fails).
  */
-type Stage = "idle" | "analyzing" | "questions" | "composing" | "done" | "rephrasing" | "rephrased";
+type Stage = "idle" | "reshaping" | "analyzing" | "questions" | "composing" | "done" | "revising" | "rephrasing" | "rephrased";
 /** One saved improve run in the recent-prompts list (persisted under localStorage `pi.history`). */
 interface HistoryItem { at: number; input: string; target: string; prompt: string }
 
@@ -89,6 +91,12 @@ export default function App() {
   // Lazy initializer so localStorage is read once on mount, not on every render.
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
   const [cancelled, setCancelled] = useState(false);
+  // The request after the automatic reshape (spelling, grammar and clarity) that runs before every generate.
+  // Analyze, compose, regenerate and revise all use this text; the editor keeps what the person typed.
+  const [request, setRequest] = useState("");
+  // Feedback for revising the current prompt, and how many revisions this result has had.
+  const [feedback, setFeedback] = useState("");
+  const [revisions, setRevisions] = useState(0);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   // Controller of the in-flight request. Each request compares against it after awaiting, so a response
   // that arrives after cancel or after a newer request started is ignored (stale-request guard).
@@ -126,7 +134,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem("pi.ask", askFirst ? "yes" : "no"); }, [askFirst]);
 
   // Any in-flight model call disables the inputs and shows the cancel button.
-  const busy = stage === "analyzing" || stage === "composing" || stage === "rephrasing";
+  const busy = stage === "reshaping" || stage === "analyzing" || stage === "composing" || stage === "revising" || stage === "rephrasing";
   const resultRef = useRef<HTMLElement>(null);
 
   // Abort any in-flight request on unmount.
@@ -135,7 +143,7 @@ export default function App() {
   // Keep keyboard and screen-reader users oriented as new output is shown.
   // Results get focus; questions are only scrolled to so focus stays where the person is typing.
   useEffect(() => {
-    if (stage === "questions" || stage === "done" || stage === "rephrased") {
+    if (stage === "questions" || (stage === "done" && revisions === 0) || stage === "rephrased") {
       if (stage !== "questions") resultRef.current?.focus({ preventScroll: true });
       resultRef.current?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -157,8 +165,9 @@ export default function App() {
    * On success, records elapsed model time and prepends the run to history (max 30, `pi.history`).
    * @param a Analysis from the analyze step; omitted in quick mode (the server analyzes itself).
    * @param ans Answers to clarifying questions, keyed by question id.
+   * @param text The reshaped request; defaults to the one from the current run.
    */
-  async function compose(a?: Analysis, ans?: Record<string, string>) {
+  async function compose(a?: Analysis, ans?: Record<string, string>, text = request || input) {
     const controller = activeRequestRef.current ?? new AbortController();
     activeRequestRef.current = controller;
     setError("");
@@ -168,7 +177,7 @@ export default function App() {
       const startedAt = performance.now();
       const uploads = await encodeAttachments(attachments);
       if (controller.signal.aborted) return;
-      const r = await api.improve({ input, mode, analysis: a, answers: ans, attachments: uploads }, controller.signal);
+      const r = await api.improve({ input: text, mode, analysis: a, answers: ans, attachments: uploads }, controller.signal);
       // Stale-request guard: drop the response if it was cancelled or superseded meanwhile.
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       activeRequestRef.current = null;
@@ -176,7 +185,7 @@ export default function App() {
       setResult(r);
       setEdited(r.prompt);
       // New result: clear feedback from the previous one.
-      setRating(null); setNote(""); setNoteSent(false);
+      setRating(null); setNote(""); setNoteSent(false); setFeedback(""); setRevisions(0);
       setAnnouncement("Improved prompt is ready.");
       setStage("done");
       const next = [{ at: Date.now(), input, target: r.target, prompt: r.prompt }, ...history].slice(0, 30);
@@ -204,15 +213,28 @@ export default function App() {
     activeRequestRef.current = controller;
     // Clear output from any previous run (improve or rephrase).
     setError(""); setResult(null); setRephraseResult(null); setCopied(""); setCancelled(false);
-    setAnalysis(null); setAnswers({});
+    setAnalysis(null); setAnswers({}); setRequest("");
     analyzeMsRef.current = 0;
-    if (!askFirst) return compose();
+    const startedAt = performance.now();
+    // Every generate starts by reshaping the request (spelling, grammar, clarity) with the rephrase step.
+    // A failed reshape never blocks generating: the typed text is used as it is.
+    setStage("reshaping");
+    let text = input;
+    try {
+      const reshaped = await api.rephraseText(input, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      if (reshaped.corrected_text.trim()) text = reshaped.corrected_text;
+    } catch (e: any) {
+      if (e.name === "AbortError" || controller.signal.aborted) return;
+    }
+    setRequest(text);
+    analyzeMsRef.current = performance.now() - startedAt;
+    if (!askFirst) return compose(undefined, undefined, text);
     setStage("analyzing");
     try {
-      const startedAt = performance.now();
       const uploads = await encodeAttachments(attachments);
       if (controller.signal.aborted) return;
-      const { analysis: a } = await api.analyze({ input, mode, attachments: uploads }, controller.signal);
+      const { analysis: a } = await api.analyze({ input: text, mode, attachments: uploads }, controller.signal);
       // Stale-request guard, same as in compose().
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       analyzeMsRef.current = performance.now() - startedAt;
@@ -220,7 +242,7 @@ export default function App() {
       setAnswers({});
       // The controller stays active during the questions step so Cancel still works and compose() reuses it.
       if (a.questions.length) setStage("questions");
-      else await compose(a, {});
+      else await compose(a, {}, text);
     } catch (e: any) {
       if (e.name === "AbortError" || controller.signal.aborted) return;
       if (activeRequestRef.current === controller) activeRequestRef.current = null;
@@ -271,6 +293,8 @@ export default function App() {
     activeRequestRef.current = null;
     setError("");
     setAnnouncement("Generation canceled.");
+    // Cancelling a revision keeps the prompt the person already has.
+    if (stage === "revising" && result) return setStage("done");
     setCancelled(true);
     setStage("idle");
   }
@@ -306,6 +330,46 @@ export default function App() {
   }
 
   /**
+   * Revise the current prompt from the person's feedback (one /api/revise call). The revised prompt
+   * replaces the result, gets its own run id for copy/rating feedback, and can be revised again.
+   * The prompt being revised is the edited one, so manual edits are kept. On failure the old result stays.
+   */
+  async function revise() {
+    if (!result || !feedback.trim() || busy) return;
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+    setError(""); setCancelled(false);
+    setStage("revising");
+    try {
+      const startedAt = performance.now();
+      const uploads = await encodeAttachments(attachments);
+      if (controller.signal.aborted) return;
+      const r = await api.revise({
+        id: result.id, input: result.input, prompt: edited, feedback: feedback.trim(),
+        analysis: result.analysis, answers: result.answers, attachments: uploads,
+      }, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      activeRequestRef.current = null;
+      setElapsedMs(performance.now() - startedAt);
+      setResult(r);
+      setEdited(r.prompt);
+      setRating(null); setNote(""); setNoteSent(false); setFeedback("");
+      setRevisions((n) => n + 1);
+      setAnnouncement("Prompt updated from your feedback.");
+      setStage("done");
+      const next = [{ at: Date.now(), input: r.input, target: r.target, prompt: r.prompt }, ...history].slice(0, 30);
+      setHistory(next);
+      localStorage.setItem("pi.history", JSON.stringify(next));
+    } catch (e: any) {
+      if (e.name === "AbortError" || controller.signal.aborted) return;
+      if (activeRequestRef.current === controller) activeRequestRef.current = null;
+      setError(e.message);
+      setAnnouncement(`Request failed: ${e.message}`);
+      setStage("done");
+    }
+  }
+
+  /**
    * Copy text to the clipboard and flash "Copied" on the button identified by `key` for 1.5 s.
    * Clipboard access can fail (insecure context, permission denied); then ask the person to copy manually.
    */
@@ -336,6 +400,7 @@ export default function App() {
     if (busy) return;
     if (input.trim() && input !== item.input && !window.confirm("Replace your current text with this recent prompt?")) return;
     setInput(item.input);
+    setRequest("");
     activeRequestRef.current?.abort();
     activeRequestRef.current = null;
     setAttachments([]);
@@ -473,6 +538,7 @@ export default function App() {
                     onChange={(e) => {
                       const nextInput = e.target.value;
                       setInput(nextInput);
+                      setRequest("");
                       setAnalysis(null);
                       setAnswers({});
                       // Pending questions belong to the old text; drop them so the person re-analyzes.
@@ -494,6 +560,7 @@ export default function App() {
                     activeRequestRef.current?.abort();
                     activeRequestRef.current = null;
                     setAttachments(files);
+                    setRequest("");
                     setAnalysis(null);
                     setAnswers({});
                     setResult(null);
@@ -546,14 +613,14 @@ export default function App() {
                         className="shrink-0 whitespace-nowrap px-6"
                         title="Shortcut: ⌘/Ctrl + Enter"
                       >
-                        {stage === "analyzing" ? "Reading..." : stage === "composing" ? "Writing prompt..." : "Improve prompt"}
+                        {stage === "reshaping" ? "Reshaping..." : stage === "analyzing" ? "Reading..." : stage === "composing" || stage === "revising" ? "Writing prompt..." : "Improve prompt"}
                       </Button>
                     )}
                   </div>
                 </div>
 
                 {/* During the questions stage the error is shown inside the questions form instead. */}
-                {error && stage !== "questions" && <Alert>{error}</Alert>}
+                {error && stage !== "questions" && stage !== "done" && <Alert>{error}</Alert>}
               </form>
               </Card>
             </section>
@@ -566,6 +633,16 @@ export default function App() {
                 <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                   Generation canceled. You can change the request and try again.
                 </div>
+              )}
+
+              {/* Progress: reshape (rephrase) call in flight, the first step of every generate. */}
+              {stage === "reshaping" && (
+                <Card>
+                  <div role="status" className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                    <Spinner className="size-5 text-accent-600 dark:text-accent-400" />
+                    Reshaping your request (spelling, grammar and clarity)...
+                  </div>
+                </Card>
               )}
 
               {/* Progress: analyze call in flight. */}
@@ -644,7 +721,7 @@ export default function App() {
               )}
 
               {/* Improved prompt: before → after score, editable prompt, actions and feedback. */}
-              {result && stage === "done" && (
+              {result && (stage === "done" || stage === "revising") && (
                 <Card
                   title={<>Your prompt <span className="ml-1 text-sm font-normal text-zinc-500 dark:text-zinc-400">for {targetLabel(result.target)}</span><Elapsed ms={elapsedMs} /></>}
                   actions={
@@ -683,6 +760,7 @@ export default function App() {
                     id="result-prompt"
                     aria-label="Improved prompt (you can edit it before copying)"
                     value={edited}
+                    readOnly={stage === "revising"}
                     onChange={(e) => setEdited(e.target.value)}
                     rows={Math.min(24, Math.max(8, edited.split("\n").length + 1))}
                     className="font-mono text-[13px]"
@@ -692,8 +770,8 @@ export default function App() {
                     <Button variant="primary" onClick={copyResult}>
                       {copied === "result" ? "Copied" : "Copy prompt"}
                     </Button>
-                    <Button variant="ghost" onClick={regenerate}>Regenerate</Button>
-                    <Button variant="ghost" onClick={() => { setStage("idle"); setResult(null); setInput(""); setAttachments([]); setAnalysis(null); setAnswers({}); focusInput(); }}>New prompt</Button>
+                    <Button variant="ghost" onClick={regenerate} disabled={stage === "revising"}>Regenerate</Button>
+                    <Button variant="ghost" disabled={stage === "revising"} onClick={() => { setStage("idle"); setResult(null); setInput(""); setRequest(""); setFeedback(""); setError(""); setAttachments([]); setAnalysis(null); setAnswers({}); focusInput(); }}>New prompt</Button>
                     <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this prompt">
                       <span className="mr-1 text-sm text-zinc-600 dark:text-zinc-400">Was this useful?</span>
                       <RateButton up active={rating === 1} onClick={() => rate(1)} />
@@ -707,6 +785,44 @@ export default function App() {
                       <TextInput aria-label="What was wrong?" placeholder="What was wrong? (optional, helps the tool learn)" value={note} onChange={(e) => setNote(e.target.value)} />
                       <Button type="submit" disabled={!note.trim()}>Send</Button>
                     </form>
+                  )}
+                  {/* Feedback loop: describe a change and get an updated prompt; can be repeated. */}
+                  <form className="mt-4 flex flex-col gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800" onSubmit={(e) => { e.preventDefault(); revise(); }}>
+                    <Field label={revisions ? `Improve it further (revision ${revisions})` : "Improve it with feedback"} htmlFor="revise-feedback">
+                      <TextArea
+                        id="revise-feedback"
+                        rows={2}
+                        value={feedback}
+                        disabled={stage === "revising"}
+                        onChange={(e) => setFeedback(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); revise(); } }}
+                        placeholder="e.g. make it shorter, ask for a table, add that the code is TypeScript"
+                      />
+                    </Field>
+                    {error && <Alert>{error}</Alert>}
+                    <div className="flex items-center justify-end gap-2">
+                      {stage === "revising" && (
+                        <>
+                          <span role="status" className="mr-auto flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+                            <Spinner className="size-4 text-accent-600 dark:text-accent-400" />
+                            Updating the prompt from your feedback...
+                          </span>
+                          <Button variant="secondary" onClick={cancelGeneration}>Cancel</Button>
+                        </>
+                      )}
+                      <Button type="submit" variant="primary" loading={stage === "revising"} disabled={!feedback.trim() || stage === "revising"} title="Shortcut: ⌘/Ctrl + Enter">
+                        {stage === "revising" ? "Updating..." : "Update prompt"}
+                      </Button>
+                    </div>
+                  </form>
+                  {/* The reshaped request the prompt was generated from, when the reshape changed it. */}
+                  {result.input.trim() !== input.trim() && (
+                    <details className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                      <summary className="cursor-pointer text-sm font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white">
+                        Reshaped request used
+                      </summary>
+                      <p className="mt-3 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">{result.input}</p>
+                    </details>
                   )}
                   {/* Model's notes on what changed versus the original request. */}
                   {result.notes.length > 0 && (

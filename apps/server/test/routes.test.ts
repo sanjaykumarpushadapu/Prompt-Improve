@@ -106,6 +106,16 @@ test("attachment HTTP routes preserve two-phase, agent and text-only behavior wi
   const plainProofread = await post("/api/proofread", { text: "Text", rephrase: true });
   assert.equal(plainProofread.status, 200);
   assert.equal(plainProofread.body.original_text, "Text");
+  const missingFeedback = await post("/api/revise", { input: "Improve this", prompt: "Implement single sign-on." });
+  assert.equal(missingFeedback.status, 400);
+  const revised = await post("/api/revise", {
+    id: improved.body.id, input: "Improve this", prompt: "Implement single sign-on.", feedback: "Make it shorter",
+    analysis: analyzed.body.analysis, answers: { q1: "A plan" }, attachments,
+  });
+  assert.equal(revised.status, 200);
+  assert.equal(revised.body.prompt, "Implement single sign-on.");
+  assert.notEqual(revised.body.id, improved.body.id);
+  assert.match(JSON.stringify(calls.at(-1)?.messages[1].content), /Make it shorter/);
   // A feedback write flushes after preceding improve writes, without timing-based sleeps.
   await post("/api/feedback", { id: improved.body.id, type: "rating", value: 1 });
   const events = await readFile(join(directory, "events.jsonl"), "utf8");

@@ -7,6 +7,12 @@ GitHub Copilot, Microsoft 365 Copilot, or a local model.
 When your request is vague, it asks up to three short clarifying questions first (each has a default,
 so you can skip). Then it writes the prompt, reviews it against a checklist, and shows a before/after score.
 
+Every **Improve prompt** run first reshapes your text (fixes spelling and grammar and rephrases it for
+clarity, one extra model call) and builds the prompt from the reshaped request; you can open
+**Reshaped request used** under the result to see it. After a prompt is generated, type feedback such as
+"make it shorter" or "ask for a table" under it and choose **Update prompt** (`POST /api/revise`) to get a
+revised version. You can repeat this as often as you like.
+
 ## Quick start
 
 ```bash
@@ -137,7 +143,7 @@ The critique is a separate model call on purpose. Merging it into compose was ab
 cases the composed prompts invented more details (faithfulness 3.6 → 2.9 out of 5), so it stays a second pass.
 
 - `packages/core` – the engine: pipeline, rules (`src/rules`), target profiles (`src/targets`), providers, offline scorer
-- `apps/server` – small Node API (`/api/agent`, `/api/analyze`, `/api/improve`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
+- `apps/server` – small Node API (`/api/agent`, `/api/analyze`, `/api/improve`, `/api/revise`, `/api/proofread`, `/api/config`); keeps your API keys off the browser and serves the built web app
 - `apps/web` – React + TypeScript (Vite) UI styled with Tailwind CSS v4; shared UI pieces in `src/components/ui.tsx`, theme in `src/theme/`; recent prompts and usage stats are in a keyboard-accessible disclosure aligned to the right edge of the app
 - `evals/cases.json` + `scripts/eval.mjs` – regression cases and the LLM-judge eval runner
 

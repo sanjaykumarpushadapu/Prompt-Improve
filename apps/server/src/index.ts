@@ -399,6 +399,47 @@ const server = createServer(async (req, res) => {
         ? { status: "completed", runId: id, result: publicResult }
         : { ...publicResult, id });
     }
+    // POST /api/revise: one model call that rewrites a generated prompt from the person's feedback.
+    // Body: input (the request used for the run), prompt (current prompt), feedback, optional id of the
+    // revised run, analysis, answers, context and attachments. Returns the same shape as /api/improve with a
+    // new run `id`; 400 for missing prompt or feedback. Logged as an improve event with mode "revise".
+    if (req.method === "POST" && apiPath === "/api/revise") {
+      const body = await readBody(req, 22 * 1024 * 1024);
+      if (typeof body.prompt !== "string" || !body.prompt.trim()) return send(res, 400, { error: "prompt must be a non-empty string." });
+      if (typeof body.feedback !== "string" || !body.feedback.trim()) return send(res, 400, { error: "feedback must be a non-empty string." });
+      const attachments = await processAttachments(body.attachments);
+      const started = Date.now();
+      const { provider, engine, target } = engineFor(attachments);
+      const version = await instructions.active().catch((e) => { console.error("Could not read instructions:", e.message); return null; });
+      const feedback = body.feedback.trim().slice(0, 4000);
+      const previousId = typeof body.id === "string" && body.id ? body.id : undefined;
+      const result = await engine.revise(String(body.input ?? ""), body.prompt, feedback, {
+        target,
+        analysis: body.analysis && typeof body.analysis === "object" && !Array.isArray(body.analysis) ? body.analysis : undefined,
+        answers: body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
+          ? Object.fromEntries(Object.entries(body.answers).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+          : undefined,
+        context: body.context || undefined,
+        attachments,
+        guidance: version?.guidance || undefined,
+      });
+      const id = randomUUID();
+      // Fire-and-forget logs, as for improve runs. The previous run counts as regenerated.
+      if (previousId) {
+        events.append({ type: "regenerate", id: previousId, at: new Date().toISOString() })
+          .catch((e) => console.error("Could not write event log:", e.message));
+      }
+      events
+        .append({
+          type: "improve", id, at: new Date().toISOString(), input: result.input, target: result.target, mode: "revise",
+          provider: provider.name, taskType: result.analysis.taskType, questions: result.analysis.questions.length,
+          answers: result.answers, prompt: result.prompt, before: result.before.score, after: result.after.score,
+          ms: Date.now() - started, instructionVersion: version?.id ?? "v1", feedback,
+          ...(previousId ? { revisedFrom: previousId } : {}),
+        })
+        .catch((e) => console.error("Could not write event log:", e.message));
+      return send(res, 200, { ...result, id });
+    }
     // POST /api/proofread and /api/agent/rephrase: one model call to fix spelling and grammar (and
     // rephrase when `rephrase` is true), plus an offline quality score. Returns the result with a run
     // `id` (web) or the agent envelope; agent callers get 400 `invalid_argument` for bad types.

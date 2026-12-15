@@ -22,6 +22,9 @@ export interface ImproveEvent {
   instructionVersion?: string;
   /** Ids of past runs shown to the writer as few-shot examples. */
   exampleIds?: string[];
+  /** For revise runs (mode "revise"): the run whose prompt was revised, and the person's feedback. */
+  revisedFrom?: string;
+  feedback?: string;
 }
 
 /** Rubric score for an improve run, written in the background after the response. */

@@ -1,10 +1,11 @@
 import { parseJsonObject } from "./utils/json.js";
 import { assertImageSupport, withAttachments } from "./attachments.js";
-import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser } from "./prompts.js";
+import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser, reviseSystem, reviseUser } from "./prompts.js";
 import { TEMPLATES } from "./rules/templates.js";
 import { scorePrompt } from "./score.js";
 import { TARGETS } from "./targets/profiles.js";
-import type { Analysis, Attachment, ImproveOptions, ImproveResult, Provider, TaskType } from "./types.js";
+import type { Analysis, Attachment, ImproveOptions, ImproveResult, Provider, ReviseOptions, TaskType } from "./types.js";
+import type { TargetProfile } from "./targets/profiles.js";
 
 /**
  * Parse a <prompt>...</prompt><notes>...</notes> response.
@@ -52,6 +53,23 @@ export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number):
     questions,
     needsReasoning: Boolean(raw.needsReasoning),
   };
+}
+
+/**
+ * Offline adapt step: warn (not truncate) when the prompt is well over the target's length, with 50% slack
+ * so borderline prompts don't get a noisy note, and remind the person about {{PLACEHOLDERS}} to fill in.
+ */
+function adaptNotes(prompt: string, target: TargetProfile): string[] {
+  const notes: string[] = [];
+  if (target.maxWords) {
+    const words = prompt.split(/\s+/).filter(Boolean).length;
+    if (words > target.maxWords * 1.5) {
+      notes.push(`This prompt is ${words} words; ${target.label} works best under about ${target.maxWords}.`);
+    }
+  }
+  const unfilled = prompt.match(/\{\{[A-Z0-9_ ]+\}\}/g);
+  if (unfilled) notes.push(`Fill in before sending: ${[...new Set(unfilled)].join(", ")}`);
+  return notes;
 }
 
 /**
@@ -161,17 +179,7 @@ export class PromptEngine {
     }
 
     step("adapt");
-    // Adapt is offline: warn (not truncate) when the prompt is well over the target's length,
-    // with 50% slack so borderline prompts don't get a noisy note.
-    if (target.maxWords) {
-      const words = prompt.split(/\s+/).filter(Boolean).length;
-      if (words > target.maxWords * 1.5) {
-        notes.push(`This prompt is ${words} words; ${target.label} works best under about ${target.maxWords}.`);
-      }
-    }
-    // Remind the person about {{PLACEHOLDERS}} they still have to fill in.
-    const unfilled = prompt.match(/\{\{[A-Z0-9_ ]+\}\}/g);
-    if (unfilled) notes.push(`Fill in before sending: ${[...new Set(unfilled)].join(", ")}`);
+    notes.push(...adaptNotes(prompt, target));
 
     step("done");
     // Notes are de-duplicated because compose and critique often repeat the same point.
@@ -185,6 +193,42 @@ export class PromptEngine {
       before: scorePrompt(trimmed),
       after: scorePrompt(prompt),
       ...(examples.length ? { examples } : {}),
+    };
+  }
+  /**
+   * Revise an already generated prompt using the person's feedback (one model call, then the offline adapt step).
+   * `before` scores the original request and `after` the revised prompt, as in `improve`.
+   * @throws Error for empty input, prompt or feedback, an unknown target, and propagates provider errors.
+   */
+  async revise(input: string, prompt: string, feedback: string, options: ReviseOptions = {}): Promise<ImproveResult> {
+    const trimmed = input.trim();
+    const current = prompt.trim();
+    const wanted = feedback.trim();
+    if (!trimmed) throw new Error("Input is empty: type what you want the AI to do.");
+    if (!current) throw new Error("There is no prompt to revise yet.");
+    if (!wanted) throw new Error("Feedback is empty: describe what to change in the prompt.");
+    assertImageSupport(this.provider, Boolean(options.attachments?.some((attachment) => attachment.kind === "image")));
+    const targetId = options.target ?? "generic";
+    const target = TARGETS[targetId];
+    if (!target) throw new Error(`Unknown target "${targetId}".`);
+    const analysis = normalizeAnalysis(options.analysis ?? {}, 3);
+    const revised = parseTagged(
+      await this.provider.complete({
+        ...withAttachments(reviseSystem(target, options.guidance), reviseUser(trimmed, current, wanted, options.context), options.attachments),
+      }),
+    );
+    // An unusable reply must not blank the prompt the person already has.
+    if (!revised.prompt) throw new Error("The model returned no revised prompt. Try again or rephrase your feedback.");
+    const notes = [...revised.notes, ...adaptNotes(revised.prompt, target)];
+    return {
+      input: trimmed,
+      target: targetId,
+      analysis,
+      answers: options.answers ?? {},
+      prompt: revised.prompt,
+      notes: [...new Set(notes)],
+      before: scorePrompt(trimmed),
+      after: scorePrompt(revised.prompt),
     };
   }
 }
