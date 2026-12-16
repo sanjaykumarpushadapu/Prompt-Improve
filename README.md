@@ -6,6 +6,9 @@ GitHub Copilot, Microsoft 365 Copilot, or a local model.
 
 When your request is vague, it asks up to three short clarifying questions first (each has a default,
 so you can skip). Then it writes the prompt, reviews it against a checklist, and shows a before/after score.
+For work in an existing repository, the prompt tells the coding agent to find the relevant files,
+configuration, and documentation. Clarifying questions are reserved for decisions that affect scope
+or behavior and can't be inferred from the request or repository.
 
 Every **Improve prompt** run first reshapes your text (fixes spelling and grammar and rephrases it for
 clarity, one extra model call) and builds the prompt from the reshaped request; you can open
@@ -199,7 +202,7 @@ The **Rephrase quality** pill shows an offline 0–100 score that needs no extra
 ## Feedback and measuring quality
 
 - Rate each prompt with the thumbs up/down buttons, and edit it before copying if needed. The app logs runs, ratings, copies (and how much you edited) and regenerations to `data/events.jsonl` on your machine. Recent prompts and usage stats are available at the right edge of the app.
-- `npm run eval` runs the 37 cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
+- `npm run eval` runs the cases in `evals/cases.json` through the engine and has an LLM judge score each result (intent, completeness, target fit, faithfulness, usability → 0–100). Results are saved in `evals/results/` and compared with the previous run. Use `--limit 5` for a quick check. Each case makes 3–4 model calls. Cases can set `maxClarifyingQuestions` to fail when the engine asks too many questions. The 5 `fresh-*` cases ask for "latest" or "current" things the model may not know, and check that the prompt uses placeholders instead of invented versions.
 
 ## Self-improvement loop
 

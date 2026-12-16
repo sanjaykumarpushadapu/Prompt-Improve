@@ -1,7 +1,7 @@
 import { parseJsonObject } from "./utils/json.js";
 import { assertImageSupport, withAttachments } from "./attachments.js";
 import { analyzeSystem, composeSystem, composeUser, critiqueSystem, critiqueUser, reviseSystem, reviseUser } from "./prompts.js";
-import { TEMPLATES } from "./rules/templates.js";
+import { DISCOVERABLE_QUESTIONS, REPO_TASK_TYPES, TEMPLATES } from "./rules/templates.js";
 import { scorePrompt } from "./score.js";
 import { TARGETS } from "./targets/profiles.js";
 import type { Analysis, Attachment, ImproveOptions, ImproveResult, Provider, ReviseOptions, TaskType } from "./types.js";
@@ -29,12 +29,15 @@ export function parseTagged(text: string): { prompt: string; notes: string[] } {
  * Coerce an untrusted analysis (model JSON or a client-supplied object) into a valid `Analysis`.
  * Unknown task types fall back to "general", non-string list items are dropped, questions are capped at
  * `maxQuestions` and given stable ids (`q1`, `q2`, ...) and a default answer when missing.
+ * For repository tasks, questions the coding agent can answer by exploring the code are dropped first.
  */
 export function normalizeAnalysis(raw: Partial<Analysis>, maxQuestions: number): Analysis {
   const taskType = (raw.taskType && raw.taskType in TEMPLATES ? raw.taskType : "general") as TaskType;
   const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const repoTask = REPO_TASK_TYPES.includes(taskType);
   const questions = (Array.isArray(raw.questions) ? raw.questions : [])
     .filter((q: any) => q && typeof q.question === "string")
+    .filter((q: any) => !repoTask || !DISCOVERABLE_QUESTIONS.some((pattern) => pattern.test(q.question)))
     .slice(0, maxQuestions)
     .map((q: any, i: number) => ({
       id: typeof q.id === "string" && q.id ? q.id : `q${i + 1}`,

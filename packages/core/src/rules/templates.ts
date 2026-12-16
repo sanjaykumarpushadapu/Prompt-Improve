@@ -27,7 +27,7 @@ export const TEMPLATES: Record<TaskType, TaskTemplate> = {
       "Ask for tests or a way to verify the code works.",
       "Say whether to return the full file, a diff, or only the changed function.",
     ],
-    typicalGaps: ["where the code lives (file, function)", "edge cases", "expected output form"],
+    typicalGaps: ["required behavior", "edge cases", "expected output form"],
   },
   debugging: {
     label: "Find and fix a bug",
@@ -101,3 +101,19 @@ export const TEMPLATES: Record<TaskType, TaskTemplate> = {
     typicalGaps: ["the goal", "the desired output"],
   },
 };
+
+/** Task types handled by an agent that can explore the repository itself. */
+export const REPO_TASK_TYPES: TaskType[] = ["coding", "debugging", "agent-task"];
+
+/**
+ * Clarifying questions a coding agent answers itself by exploring the repository: where files, sections
+ * or docs live, who does the work, and what depends on the code. Small models ask these despite the
+ * analyze prompt, so `normalizeAnalysis` drops them for `REPO_TASK_TYPES`.
+ */
+export const DISCOVERABLE_QUESTIONS: RegExp[] = [
+  // "Which file or section...", but not choices such as "What file format should the export use?"
+  /\b(which|what)\b[^?]*\b(files?|folders?|director(y|ies)|paths?|sections?)\b(?!\s+(format|type|name|size)\b)/i,
+  /\bwhere\b[^?]*\b(located|stored|found|defined|kept|lives?|resides?)\b/i,
+  /\bwho\b[^?]*\b(responsible|updates?|updating|maintains?|owns?)\b/i,
+  /\b(any|other)\b[^?]*\b(depend\w*|rely|relies|reference\w*)\b/i,
+];

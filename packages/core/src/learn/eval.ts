@@ -10,6 +10,8 @@ export interface EvalCase {
   target: TargetId;
   /** What a good prompt for this case must contain or avoid. Shown to the judge. */
   expect?: string;
+  /** Fail the case when analysis proposes more questions than expected. */
+  maxClarifyingQuestions?: number;
 }
 
 /**
@@ -140,6 +142,10 @@ export async function runEval(
       try {
         // Guided mode without answers: clarifying questions fall back to their default answers.
         const out = await engine.improve(c.input, { target: c.target, mode: "guided" });
+        const questionCount = out.analysis.questions.length;
+        if (c.maxClarifyingQuestions !== undefined && questionCount > c.maxClarifyingQuestions) {
+          throw new Error(`Expected at most ${c.maxClarifyingQuestions} clarifying questions, got ${questionCount}.`);
+        }
         const judgement = await judgePrompt(judge, c, out.prompt);
         r = { id: c.id, target: c.target, prompt: out.prompt, judgement, heuristic: out.after.score, seconds: (Date.now() - t) / 1000 };
       } catch (e: any) {

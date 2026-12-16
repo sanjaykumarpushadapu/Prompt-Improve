@@ -220,5 +220,12 @@
     "input": "write a prompt for building a small chatbot with the newest claude model",
     "target": "chatgpt",
     "expect": "Uses a {{MODEL_ID}} placeholder rather than an invented or outdated model name; API key via env var; streaming, error handling and a minimal UI or CLI."
+  },
+  {
+    "id": "repo-remove-mcp-config",
+    "input": "Tell the coding agent to remove the Demo Search MCP server configuration from this repo and update the documentation.",
+    "target": "github-copilot",
+    "maxClarifyingQuestions": 0,
+    "expect": "Tells the coding agent to find the named server's configuration and related documentation in the repository, remove only that configuration, and update the docs. Does not guess paths, assign work to a documentation team, or use placeholders for files the agent can find."
   }
 ]

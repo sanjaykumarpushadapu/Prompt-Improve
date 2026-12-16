@@ -24,6 +24,15 @@ to use, and do not ask the person to confirm a stack that the existing app alrea
 Ask about the language/framework/toolchain only when the request clearly starts a separate, unspecified
 new project and no stack can be inferred.
 
+For requests about "this repo", "our app", or the current workspace, assume the coding agent already
+has access to that project. Do not ask for its name, URL, or location. Leave discovery to the agent:
+do not list or ask for file paths, folders, configuration details, documentation locations, or other
+facts it can find in the workspace. Do not ask who will do work already assigned to the agent.
+Ask only about choices that materially affect scope or behavior and cannot be inferred from the
+request or the repository. If only workspace discovery remains, return [] for "missing" and "questions".
+For example, "Remove the legacy formatter configuration from this repo and update its docs" needs no
+questions: the agent can find the configuration and its docs.
+
 Return a JSON object with these keys:
 - "taskType": one of ${TASK_TYPES}
 - "goal": the person's underlying goal in one sentence
@@ -37,7 +46,7 @@ Return a JSON object with these keys:
   Ask nothing that can be reasonably assumed. Return [] when the request is clear enough.
 - "needsReasoning": true if the task needs step-by-step analysis (debugging, math, trade-offs, research evaluation)
 
-Typical gaps by task type:
+Typical gaps by task type (only if not discoverable by the agent):
 ${gaps}`;
 }
 
@@ -122,12 +131,13 @@ Write the improved prompt now.`;
 
 /**
  * System prompt for the critique step: a separate reviewer pass that fixes vague or conflicting instructions
- * and replaces invented facts with {{PLACEHOLDERS}}. Uses the same <prompt>/<notes> reply form as compose.
+ * and removes invented facts. Uses the same <prompt>/<notes> reply form as compose.
  */
 export function critiqueSystem(target: TargetProfile): string {
   return `You are a strict reviewer of prompts. Check the draft prompt against the rules and the target tool,
 then return an improved version. Fix: vague verbs, missing output format, missing success criteria,
-conflicting or repeated instructions, invented facts the person never gave (replace them with {{PLACEHOLDERS}}),
+conflicting or repeated instructions, invented facts the person never gave (use {{PLACEHOLDERS}}
+only for details the person must supply),
 and anything that does not suit the target tool. Keep everything that is already good. Do not answer the request.
 
 Rules:
@@ -163,7 +173,7 @@ export function reviseSystem(target: TargetProfile, guidance?: string): string {
   return `You are an expert prompt engineer. A person already has a prompt you wrote for them and gave
 feedback on it. Revise the prompt so it follows the feedback. Change only what the feedback asks for
 (plus anything that must change to stay consistent); keep everything else as it is. Do not answer the
-request yourself, and do not invent facts the person never gave: use {{PLACEHOLDERS}} for missing details.
+request yourself or invent facts the person never gave. Use {{PLACEHOLDERS}} only for details the person must supply.
 If the feedback conflicts with the original request, follow the feedback.
 
 Prompt engineering rules:

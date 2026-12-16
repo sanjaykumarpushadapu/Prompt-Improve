@@ -132,6 +132,25 @@ test("normalizeAnalysis repairs bad model output", () => {
   assert.deepEqual(a.inputs, []);
 });
 
+test("normalizeAnalysis drops questions a coding agent can answer by exploring the repo", () => {
+  const questions = [
+    { question: "Which documentation file or section needs to be updated?", defaultAnswer: "d" },
+    { question: "Which files or sections of the repository contain the MCP server configuration?", defaultAnswer: "d" },
+    { question: "Where is the documentation located that needs to be updated?", defaultAnswer: "d" },
+    { question: "Who is responsible for updating the documentation?", defaultAnswer: "d" },
+    { question: "Are there any dependencies or other components that rely on the MCP server settings?", defaultAnswer: "d" },
+    { question: "Which MCP server should be removed (Demo Search or Demo Notes)?", defaultAnswer: "d" },
+    { question: "What file format should the export use?", defaultAnswer: "d" },
+  ];
+  const coding = normalizeAnalysis({ taskType: "coding", questions } as any, 10);
+  assert.deepEqual(coding.questions.map((q) => q.question), [
+    "Which MCP server should be removed (Demo Search or Demo Notes)?",
+    "What file format should the export use?",
+  ]);
+  const paper = normalizeAnalysis({ taskType: "paper-summary", questions: [{ question: "Which section of the paper matters most?" }] } as any, 3);
+  assert.equal(paper.questions.length, 1, "non-repository tasks keep location questions");
+});
+
 test("parseTagged handles missing tags", () => {
   assert.deepEqual(parseTagged("just a prompt"), { prompt: "just a prompt", notes: [] });
   const r = parseTagged("<prompt>P</prompt><notes>\n- No changes needed\n</notes>");

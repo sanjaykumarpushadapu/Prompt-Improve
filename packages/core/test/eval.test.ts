@@ -31,3 +31,21 @@ test("runEval records failures and summarizes", async () => {
   assert.equal(s.avgTotal, 100);
   assert.equal(s.byCriterion.intent, 5);
 });
+
+test("runEval fails a case when it asks for clarification despite a zero-question expectation", async () => {
+  const repoCase: EvalCase = {
+    id: "repo-docs",
+    input: "Update the documentation in this repo for the search feature.",
+    target: "codex",
+    maxClarifyingQuestions: 0,
+  };
+  const engine = new ScriptedProvider([
+    '{"questions":[{"question":"Where are the docs?"}]}', "<prompt>P</prompt>", "<prompt>P</prompt>",
+    '{"questions":[]}', "<prompt>P</prompt>", "<prompt>P</prompt>",
+  ]);
+  const judge = new ScriptedProvider(['{"scores":{"intent":5,"completeness":5,"target_fit":5,"faithful":5,"usable":5}}']);
+  const cases = [repoCase, { ...repoCase, id: "repo-docs-without-questions" }];
+  const [unnecessaryQuestion, noQuestions] = await runEval(engine, judge, cases, { concurrency: 1 });
+  assert.match(unnecessaryQuestion.error ?? "", /Expected at most 0 clarifying questions, got 1/);
+  assert.equal(noQuestions.judgement?.total, 100);
+});

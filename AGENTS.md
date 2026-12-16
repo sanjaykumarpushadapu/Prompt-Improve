@@ -47,7 +47,7 @@ clarifying questions first, each with a default answer.
 - `scripts/dev.mjs` – runs server and web dev servers together.
 - `Dockerfile`, `compose.yaml`, `.dockerignore` – Docker setup runs the `prod` target through Compose on host :8788, mapping to the app server on container :8787. `npm run dev` remains local on Vite :5173 and API :8787.
 - `scripts/eval.mjs` – runs `evals/cases.json` through the engine and an LLM judge; writes `evals/results/<timestamp>.json` (git-ignored) and compares with the previous run.
-- `evals/cases.json` – 32 regression cases (`id`, `input`, `target`, `expect`).
+- `evals/cases.json` – regression cases (`id`, `input`, `target`, optional `expect` and `maxClarifyingQuestions`).
 - `data/events.jsonl` – local feedback log (git-ignored; override with `EVENTS_FILE`). Contains the user's prompts: never commit or print it.
 - `data/instructions.json` – learned instruction versions (git-ignored; `INSTRUCTIONS_FILE`). Written by `npm run refine`; never edit the active version by hand, promote only through the held-out check.
 - `.env.example` – documented LLM settings. `.env` is git-ignored and holds secrets.

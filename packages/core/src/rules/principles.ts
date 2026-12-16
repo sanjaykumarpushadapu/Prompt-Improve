@@ -9,6 +9,7 @@ export const PRINCIPLES: string[] = [
   "Specify the exact output shape (bullets, table, JSON schema, code only, word count).",
   "Put long source material (a paper, an article, a web page, code) before the question, and refer to it by its label.",
   "Tell the model what to do when information is missing or uncertain, instead of letting it guess or invent facts.",
+  "For a coding agent working in an existing repository, keep any paths the person supplied and have the agent find relevant code, configuration, and documentation itself. Do not guess paths or use placeholders for details it can discover.",
   "Ask for step-by-step reasoning only when the task needs analysis, debugging, math or trade-offs.",
   "Include one or two short examples when the desired format or style is unusual.",
   "Use positive, direct instructions (say what to do, not only what to avoid).",
