@@ -231,6 +231,14 @@ npm run typecheck
 
 Requires Node 20.12 or newer.
 
+GitHub Actions runs tests and type-checking on Node 22 for pull requests and pushes to `main`.
+Pull requests also run the npm production build.
+
+When a merge or other push updates `main`, a separate workflow builds the same `prod` Docker target
+used by Compose. Look for **Docker build #N** in the **Actions** tab for the build number and result.
+Pull request checks do not use Docker build numbers. The Docker workflow does not start an app
+container, publish an image, deploy, or need a `.env` file.
+
 ## Roadmap
 
 - Personal defaults learned from your answers, template import/export

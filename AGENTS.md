@@ -71,7 +71,8 @@ clarifying questions first, each with a default answer.
 
 - After changing `packages/core/src`, rebuild core (`npm run build -w @prompt-improver/core`) before the server sees it. `npm run dev` does this once at start.
 - TODO: no linter or formatter is configured (no ESLint/Prettier config found). Ask before adding one.
-- TODO: no CI workflow exists in the repo.
+- `.github/workflows/ci.yml` runs tests and type-checking on pull requests and pushes to `main`, and the npm build on pull requests.
+- `.github/workflows/docker-build.yml` builds the Docker `prod` target on pushes to `main` only, with run names `Docker build #N`.
 - TODO: there are no unit tests for `apps/web`; verify UI behavior in the browser. Server tests cover attachment processing and routes.
 
 ## Code style and conventions
